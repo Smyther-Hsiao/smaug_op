@@ -1,0 +1,28 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+.python-version
+
+# VS code
+*.code-workspace
+
+# OSX geneerated
+._*
+.DS*
+
+# Virtual environments
+.venv
+uv.lock
+
+# SMAUG optimization run output directory (skill default)
+hoard/
+
+# Sphinx documentation build output
+docs/_build/
+# Autosummary-generated stubs (regenerated on each build)
+docs/_autosummary/

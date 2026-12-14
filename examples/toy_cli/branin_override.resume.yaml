@@ -1,0 +1,17 @@
+# examples/toy_cli/branin_override.resume.yaml
+# Resume override: keep goal=min, narrow the x1 bounds around a promising
+# region, and continue the search for more evaluations.
+#
+# setup_tool_name must match the original (setup_branin) so resume_run
+# accepts the override.
+setup_tool_name: setup_branin
+goal: min
+
+# Increase total_evals so the resumed run proposes additional trials.
+total_evals: 30
+
+# Parameter-space override: same parameter names as the original run (no
+# additions/removals), but with narrower bounds for x1.
+space:
+  x1: {type: real, low: 0.0, high: 10.0}
+  x2: {type: real, low: 0.0, high: 15.0}

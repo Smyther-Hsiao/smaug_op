@@ -1,0 +1,65 @@
+[project]
+name = "smaug"
+version = "0.1.0"
+description = "Simulation Management and Automation Using Generators"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE.txt"]
+authors = [
+    { name = "Kyle Hickmann", email = "hickmank@lanl.gov" }
+]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "botorch>=0.16.1",
+    "deepagents>=0.2.7",
+    "gpytorch>=1.14.3",
+    "h5py>=3.15.1",
+    "httpx>=0.27.0",
+    "langchain>=1.0",
+    "langchain-core>=1.0",
+    "langchain-openai>=1.1.0",
+    "langgraph>=1.0",
+    "matplotlib>=3.10.7",
+    "pandas>=2.3.3",
+    "pip>=25.3",
+    "pydantic>=2.7,<3",
+    "pydantic-core>=2.16,<3",
+    "ruff>=0.14.6",
+    "scikit-image>=0.25.2",
+    "scikit-learn>=1.7.2",
+    "scikit-optimize>=0.10.2",
+    "scipy>=1.16.3",
+    "torch>=2.9.1",
+]
+
+[project.scripts]
+smaug = "smaug.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.11,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 89
+indent-width = 4
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
+docstring-code-line-length = 89
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "D",
+    "UP",
+    "W",
+    "ANN"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

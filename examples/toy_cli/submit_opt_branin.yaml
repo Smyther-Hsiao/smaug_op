@@ -1,0 +1,34 @@
+version: 1
+
+# Required SLURM parameters
+partition: standard
+time: "01:00:00"  # walltime
+
+# Optional SLURM parameters
+# account: my_account  # SLURM account (uncomment and set if needed)
+# reservation: my_reservation  # SLURM reservation (uncomment and set if needed)
+# qos: standard  # Quality of Service (uncomment and set if needed)
+# constraint: "cpu"  # Node constraint (uncomment and set if needed)
+job_name: branin_opt  # Job name (default: auto-generated from run_prefix)
+
+# Resource allocation
+nodes: 1  # Number of nodes (default: 1)
+ntasks_per_node: 1  # Tasks per node (default: 1)
+cpus_per_task: 1  # CPUs per task (default: 1)
+mem: "4G"  # Memory per node (default: 4G)
+
+# Environment setup (optional)
+# python_executable: /path/to/python  # Python to use (default: sys.executable)
+# conda_env: smaug_env  # Conda environment to activate (uncomment if using conda)
+module_loads:  # Modules to load before running (uncomment and adjust for your system)
+  # - python/3.11
+  # - gcc/11.2.0
+env_vars:  # Environment variables to export
+  PYTHONUNBUFFERED: "1"
+
+# Advanced options (optional)
+signal: "SIGUSR1@60"  # Signal before walltime (default: SIGUSR1@60)
+# mail_type: "END,FAIL"  # Email notifications (uncomment and set if needed)
+# mail_user: user@example.com  # Email address (uncomment and set if needed)
+output_pattern: "orchestrator_%j.out"  # default: orchestrator_%j.out
+error_pattern: "orchestrator_%j.err"  # default: orchestrator_%j.err

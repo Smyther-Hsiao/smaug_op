@@ -1,0 +1,15 @@
+version: 1
+workspace: ./async_opt_branin
+sim_agent:
+  workspace_subdir: .
+  poll_interval: 2
+  default_deck_filename: branin_deck.json
+  default_output_filename: branin_output.json
+tools:
+  setup: smaug.tools.toy.branin:setup_branin
+  submit: smaug.tools.toy.branin:submit_branin_local
+  job_status: smaug.tools.toy.branin:check_branin_status
+  postprocess: smaug.tools.toy.branin:branin_metric
+  # Optional. When omitted, cancellation uses a built-in SLURM scancel
+  # fallback (or local-only bookkeeping if scancel is unavailable).
+  cancel: smaug.tools.toy.branin:cancel_branin_local

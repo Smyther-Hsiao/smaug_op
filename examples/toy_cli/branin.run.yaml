@@ -1,0 +1,52 @@
+goal: min
+total_evals: 20
+init_batch_size: 6
+max_concurrent_jobs: 4
+tick_seconds: 2.0
+setup_tool_name: setup_branin
+postprocess_tool_name: branin_metric
+run_prefix: branin_opt
+deck_filename: branin_deck.json
+sim_output_file: branin_output.json
+space:
+  x1: {type: real, low: -5.0, high: 10.0}
+  x2: {type: real, low: 0.0,  high: 15.0}
+setup_args:
+  sleep_seconds: 2.0   # artificial runtime of each "simulation"
+
+# Optional: tune the Bayesian-optimization internals. The whole block is
+# optional; omitting it (or any field) reproduces SMAUG's default behavior
+# exactly. The BO pipeline is intentionally fixed to one coherent path — an RBF
+# SingleTaskGP surrogate + qLogNoisyExpectedImprovement acquisition — so there
+# is NO kernel or acquisition selector. Tune behavior through the knobs below.
+#optimizer:
+#  acquisition:            # numerical settings for optimize_acqf / qLogNEI
+#    num_restarts: 20      # multi-start count for the acquisition optimizer
+#    raw_samples: 512      # raw initialization samples
+#    batch_limit: 5        # optimize_acqf options["batch_limit"]
+#    maxiter: 250          # optimize_acqf options["maxiter"]
+#    mc_samples: 256       # SobolQMCNormalSampler sample shape (power of two)
+#    prune_baseline: true
+#    cache_root: true
+#  model:
+#    noise_floor: 1.0e-4   # MODELING knob: how noisy the objective is; higher
+#                          # values smooth the posterior. Touch this only when
+#                          # the objective is genuinely noisy.
+#    initial_noise: 1.0e-3
+#    cholesky_jitter: 1.0e-4   # NUMERICAL knob only (conditioning); does NOT
+#                              # smooth the posterior. Reach for THIS first on
+#                              # "not p.d." errors, not the noise floor.
+#    cholesky_max_tries: 8
+#    # The lengthscale prior is the primary explore/exploit control. Shorter
+#    # lengthscales -> more exploration; longer -> more exploitation. Units are
+#    # a fraction of each (normalized) parameter's range.
+#    lengthscale_prior:
+#      median: 0.3         # expected de-correlation distance (~30% of range)
+#      confidence: 1.0     # how tightly to hold that belief (higher = tighter)
+#      # Advanced escape hatch (mutually exclusive with median/confidence):
+#      #loc: 1.9635        # raw LogNormal loc
+#      #scale: 1.7321      # raw LogNormal scale
+#  sobol:
+#    scramble: true        # SobolEngine scramble for the initial design
+#    seed: null            # null = non-deterministic (default)
+
