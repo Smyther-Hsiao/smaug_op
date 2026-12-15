@@ -32,6 +32,7 @@ quickstart
 cli
 tool_interface
 toolpack
+bridge
 examples
 resume
 setup_failure_handling

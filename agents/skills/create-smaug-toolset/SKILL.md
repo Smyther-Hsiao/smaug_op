@@ -31,6 +31,10 @@ Workflow:
 If a tool for the code already exists (in this repo or a tool library the user
 points to), reuse it instead of writing a new one.
 
+If the simulation code's dependencies can't be installed in the SMAUG venv, write
+the tools as plain functions in their own venv and use `/smaug-bridge-setup`
+instead (see `docs/bridge.md`).
+
 ## The tool contract
 
 All tools are LangChain `@tool`-decorated functions with these required args:

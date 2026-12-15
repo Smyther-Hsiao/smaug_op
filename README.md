@@ -163,6 +163,21 @@ cd examples/toy_cli
 smaug submit --toolpack branin.toolpack.yaml --run-spec branin.run.yaml
 ```
 
+### Running tools in a separate Python environment
+
+If your simulation tools need packages that can't be installed in the SMAUG venv,
+keep them in their own venv and call them through the **bridge**. Install the
+stdlib-only `smaug_bridge` worker into that venv with `deploy_bridge.py`, point your
+toolpack at the generic `smaug.tools.bridge` tools, and name the functions to call
+in the run-spec `*_args` blocks:
+
+```bash
+.venv/bin/python deploy_bridge.py install --python /path/to/sim_venv/bin/python
+.venv/bin/python deploy_bridge.py check --run-spec my.run.yaml
+```
+
+See [`docs/bridge.md`](docs/bridge.md) for the full guide.
+
 ## CLI Commands
 
 ```bash
@@ -212,7 +227,9 @@ make html SPHINXBUILD="sphinx-build"          # use PATH sphinx-build
 make html VENV_PYTHON="/path/to/.venv/bin/python"  # custom venv location
 ```
 
-See [AGENTS.md](AGENTS.md) for a condensed architecture overview.
+See [AGENTS.md](AGENTS.md) for a condensed architecture overview, and
+[`docs/bridge.md`](docs/bridge.md) for running tools that live in a separate Python
+environment.
 
 ## Requirements
 
