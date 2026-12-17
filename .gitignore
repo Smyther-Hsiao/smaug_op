@@ -15,6 +15,10 @@ wheels/
 ._*
 .DS*
 
+# Coverage reports (lcov output from CI / pytest --cov)
+coverage/
+.coverage
+
 # Virtual environments
 .venv
 uv.lock
