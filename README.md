@@ -1,7 +1,7 @@
 # SMAUG: Simulation Management and Automation Using Generators
 
-[![Coverage Status](https://coveralls.io/repos/github/hickmank/smaug/badge.svg?branch=main)](https://coveralls.io/github/hickmank/smaug?branch=main)
-[![pipeline status](https://github.com/hickmank/smaug/actions/workflows/smaug_install_test_lint.yml/badge.svg)](https://github.com/hickmank/smaug/actions)
+[![Coverage Status](https://coveralls.io/repos/github/lanl/smaug/badge.svg?branch=main)](https://coveralls.io/github/lanl/smaug?branch=main)
+[![pipeline status](https://github.com/lanl/smaug/actions/workflows/smaug_install_test_lint.yml/badge.svg)](https://github.com/lanl/smaug/actions)
 
                            ___====-_  _-====___
                      _--^^^#####//      \\#####^^^--_
