@@ -1,0 +1,52 @@
+[build-system]
+# setuptools is the backend most likely to already exist in HPC simulation
+# environments, which helps offline installs with --no-build-isolation.
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smaug_bridge"
+version = "0.1.0"
+description = "Stdlib-only JSON worker that lets SMAUG call tools in another venv."
+readme = "README.md"
+license = "BSD-3-Clause"
+authors = [
+    { name = "Kyle Hickmann", email = "hickmank@lanl.gov" }
+]
+requires-python = ">=3.11"
+# Intentionally empty: the worker must install into any secondary venv without
+# pulling in (or conflicting with) that venv's own dependencies.
+dependencies = []
+
+[project.scripts]
+smaug-bridge = "smaug_bridge.worker:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["smaug_bridge*"]
+
+[tool.ruff]
+line-length = 89
+indent-width = 4
+target-version = "py311"
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
+docstring-code-line-length = 89
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "D",
+    "UP",
+    "W",
+    "ANN"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"

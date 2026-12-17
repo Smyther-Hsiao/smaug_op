@@ -202,6 +202,31 @@ Programmatic runner for optimization campaigns:
   - Handles external stop requests via `stop.flag` file
   - Supports resume with space change validation
 
+#### Bridge (`src/smaug/tools/bridge.py`, `smaug_bridge/`, `deploy_bridge.py`)
+
+Runs tool code that lives in a separate, writable Python venv (for dependencies
+that cannot be installed in the SMAUG venv):
+
+- **`smaug_bridge/`**: Standalone, stdlib-only worker package (Python >= 3.11)
+  installed into the secondary venv. `python -m smaug_bridge` reads one JSON request
+  (`target: "pkg.mod:fn"`, `kwargs`) from stdin and writes one marked JSON response.
+  All other output goes to stderr. It imports nothing from SMAUG.
+- **`smaug.tools.bridge`**: Generic tools `setup_bridge`, `submit_bridge`,
+  `check_status_bridge`, `post_bridge`, referenced directly from a toolpack. They
+  are configured per tool through the run-spec `*_args` control keys
+  (`bridge_python`, `bridge_target`, optional `bridge_preamble`,
+  `bridge_timeout_s`). The tools strip the control keys, forward everything else
+  to the target, strip `SLURM_*`/`SRUN_*` from the worker env, and validate
+  results against the tool contract. `PROTOCOL_VERSION` / `RESPONSE_MARKER` are
+  duplicated in both packages; a test keeps them in sync.
+- **`deploy_bridge.py`** (repo root, run with the SMAUG venv's Python): `install`
+  pip-installs `smaug_bridge` into a secondary venv; `check` verifies targets
+  through the same launcher the tools use (`--run-spec` checks every `*_args`
+  block).
+- Tests: `smaug_bridge/tests/test_bridge_worker.py` and
+  `tests/test_bridge_tools.py`. User guide: `docs/bridge.md`. Agent skill:
+  `agents/skills/smaug-bridge-setup/`.
+
 ### Data Flow
 
 ```text

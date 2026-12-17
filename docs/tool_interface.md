@@ -88,3 +88,10 @@ def extract_metric(PATH_TO_OUTPUT: str, SIM_OUTPUT_FILE: str) -> dict:
 Tools are validated when a toolpack is loaded (see {doc}`toolpack`). The loader
 checks that each tool is properly `@tool`-decorated and declares the required
 standard arguments for its role.
+
+## Tools in a separate Python environment
+
+If your tool code needs packages that cannot be installed in the SMAUG venv, write
+the same contract as plain functions in their own venv. Then use the generic
+bridge tools in `smaug.tools.bridge`, which call those functions through the
+`smaug_bridge` worker. See {doc}`bridge`.
