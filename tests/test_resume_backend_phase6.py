@@ -177,8 +177,10 @@ def test_generate_sbatch_script_fresh_requires_run_spec() -> None:
 # ---------------------------------------------------------------------------
 def test_dispatch_routes_to_resume_main_and_strips_flag() -> None:
     """--resume routes to resume_main; the flag is stripped before delegating."""
-    with patch.object(optimize_runner, "resume_main") as mock_resume, \
-         patch.object(optimize_runner, "main") as mock_main:
+    with (
+        patch.object(optimize_runner, "resume_main") as mock_resume,
+        patch.object(optimize_runner, "main") as mock_main,
+    ):
         mock_resume.return_value = 0
         argv = ["--resume", "--toolpack", "tp.yaml", "--run-dir", "rd"]
         rc = optimize_runner._dispatch(argv)
@@ -194,8 +196,10 @@ def test_dispatch_routes_to_resume_main_and_strips_flag() -> None:
 
 def test_dispatch_routes_to_main_without_flag() -> None:
     """Without --resume, dispatch delegates to main() unchanged."""
-    with patch.object(optimize_runner, "resume_main") as mock_resume, \
-         patch.object(optimize_runner, "main") as mock_main:
+    with (
+        patch.object(optimize_runner, "resume_main") as mock_resume,
+        patch.object(optimize_runner, "main") as mock_main,
+    ):
         mock_main.return_value = 0
         argv = ["--toolpack", "tp.yaml", "--run-spec", "rs.yaml"]
         rc = optimize_runner._dispatch(argv)

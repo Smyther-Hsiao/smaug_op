@@ -1,3 +1,5 @@
+"""Export completed-trial parameters and metric values from a run to CSV."""
+
 import os
 import json
 import csv

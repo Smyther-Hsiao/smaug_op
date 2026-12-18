@@ -36,7 +36,7 @@ agent = AsyncSimAgent(
     setup_tool=my_setup_tool,
     submit_tool=my_submit_tool,
     job_status_tool=my_status_tool,
-    postprocess_tool=my_postprocess_tool,   # optional
+    postprocess_tool=my_postprocess_tool,  # optional
     poll_interval=10,
 )
 ```

@@ -18,6 +18,7 @@ The emphasis is on:
 
 import logging
 import math
+from typing import cast
 
 import pytest
 import torch
@@ -30,14 +31,14 @@ from smaug.agents.async_simoptagent import (
     OptimizerConfig,
     SobolConfig,
     SpaceChangePolicy,
-    _SpaceCodec,
 )
 
 
 # ---------------------------------------------------------------------------
 # Defaults reproduce the previously-hardcoded values
 # ---------------------------------------------------------------------------
-def test_from_dict_none_and_empty_yield_defaults():
+def test_from_dict_none_and_empty_yield_defaults() -> None:
+    """None and empty dicts yield the legacy hardcoded defaults."""
     for arg in (None, {}):
         cfg = OptimizerConfig.from_dict(arg)
         # Acquisition (previously hardcoded in _propose_one)
@@ -61,7 +62,8 @@ def test_from_dict_none_and_empty_yield_defaults():
         assert cfg.sobol.seed is None
 
 
-def test_to_dict_round_trips_through_from_dict():
+def test_to_dict_round_trips_through_from_dict() -> None:
+    """to_dict output round-trips through from_dict unchanged."""
     cfg = OptimizerConfig.from_dict(
         {
             "acquisition": {"num_restarts": 7, "mc_samples": 128},
@@ -97,18 +99,23 @@ def test_to_dict_round_trips_through_from_dict():
         ({"bogus": 1}, "Unknown key"),
     ],
 )
-def test_validation_rejects_bad_inputs(block, msg_fragment):
+def test_validation_rejects_bad_inputs(
+    block: dict[str, object], msg_fragment: str
+) -> None:
+    """Invalid optimizer blocks raise ValueError naming the offending key."""
     with pytest.raises(ValueError) as ei:
         OptimizerConfig.from_dict(block)
     assert msg_fragment in str(ei.value)
 
 
-def test_mc_samples_power_of_two_accepted():
+def test_mc_samples_power_of_two_accepted() -> None:
+    """A power-of-two mc_samples value is accepted."""
     cfg = OptimizerConfig.from_dict({"acquisition": {"mc_samples": 256}})
     assert cfg.acquisition.mc_samples == 256
 
 
-def test_covar_kernel_is_rejected():
+def test_covar_kernel_is_rejected() -> None:
+    """The removed covar_kernel key is rejected as invalid."""
     # The kernel is fixed at RBF; the never-shipped covar_kernel enum must error.
     with pytest.raises(ValueError) as ei:
         OptimizerConfig.from_dict({"model": {"covar_kernel": "matern52"}})
@@ -118,7 +125,8 @@ def test_covar_kernel_is_rejected():
 # ---------------------------------------------------------------------------
 # Lengthscale prior: friendly vs raw
 # ---------------------------------------------------------------------------
-def test_lengthscale_prior_friendly_mapping_is_pinned():
+def test_lengthscale_prior_friendly_mapping_is_pinned() -> None:
+    """Friendly median/confidence maps to the pinned loc/scale values."""
     # loc = ln(median); scale = default_scale / confidence
     cfg = LengthscalePriorConfig.from_dict({"median": 0.5, "confidence": 3.0})
     loc, scale = cfg.resolve()
@@ -126,33 +134,42 @@ def test_lengthscale_prior_friendly_mapping_is_pinned():
     assert scale == pytest.approx(math.sqrt(3.0) / 3.0)
 
 
-def test_lengthscale_prior_friendly_median_only():
+def test_lengthscale_prior_friendly_median_only() -> None:
+    """A median alone uses the default scale."""
     cfg = LengthscalePriorConfig.from_dict({"median": 0.2})
     loc, scale = cfg.resolve()
     assert loc == pytest.approx(math.log(0.2))
     assert scale == pytest.approx(math.sqrt(3.0))  # default scale when no confidence
 
 
-def test_lengthscale_prior_raw_form_used_directly():
+def test_lengthscale_prior_raw_form_used_directly() -> None:
+    """Raw loc/scale values are used as given."""
     cfg = LengthscalePriorConfig.from_dict({"loc": 1.9635, "scale": 1.7321})
     loc, scale = cfg.resolve()
     assert loc == pytest.approx(1.9635)
     assert scale == pytest.approx(1.7321)
 
 
-def test_lengthscale_prior_mixing_friendly_and_raw_errors():
+def test_lengthscale_prior_mixing_friendly_and_raw_errors() -> None:
+    """Mixing friendly and raw prior forms raises ValueError."""
     with pytest.raises(ValueError) as ei:
         LengthscalePriorConfig.from_dict({"median": 0.3, "loc": 1.0})
     assert "cannot mix" in str(ei.value)
 
 
-@pytest.mark.parametrize("bad", [{"median": 0}, {"median": -0.1}, {"confidence": 0}, {"scale": -1}])
-def test_lengthscale_prior_rejects_non_positive(bad):
+@pytest.mark.parametrize(
+    "bad", [{"median": 0}, {"median": -0.1}, {"confidence": 0}, {"scale": -1}]
+)
+def test_lengthscale_prior_rejects_non_positive(bad: dict[str, float]) -> None:
+    """Non-positive median, confidence, or scale values are rejected."""
     with pytest.raises(ValueError):
         LengthscalePriorConfig.from_dict(bad)
 
 
-def test_lengthscale_prior_warns_when_median_gt_one(caplog):
+def test_lengthscale_prior_warns_when_median_gt_one(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A median above one logs a warning."""
     with caplog.at_level(logging.WARNING):
         cfg = LengthscalePriorConfig.from_dict({"median": 1.5})
     assert cfg.median == 1.5
@@ -168,7 +185,8 @@ def _bare_opt_agent() -> AsyncSimOptAgent:
     return opt
 
 
-def test_merge_run_specs_deep_merges_optimizer_block():
+def test_merge_run_specs_deep_merges_optimizer_block() -> None:
+    """Resume merging deep-merges the nested optimizer block."""
     opt = _bare_opt_agent()
     base = {
         "setup_tool_name": "setup",
@@ -200,7 +218,8 @@ def test_merge_run_specs_deep_merges_optimizer_block():
     assert mopt["model"]["lengthscale_prior"]["median"] == 0.2
 
 
-def test_merge_run_specs_no_optimizer_override_preserves_base():
+def test_merge_run_specs_no_optimizer_override_preserves_base() -> None:
+    """Without an optimizer override the base block is preserved."""
     opt = _bare_opt_agent()
     base = {
         "setup_tool_name": "setup",
@@ -214,18 +233,29 @@ def test_merge_run_specs_no_optimizer_override_preserves_base():
 # ---------------------------------------------------------------------------
 # Propagation into _fit_model and _propose_one
 # ---------------------------------------------------------------------------
-def _train_data(n=6, d=2):
+def _train_data(n: int = 6, d: int = 2) -> tuple[torch.Tensor, torch.Tensor]:
+    """Build small standardized double-precision training data.
+
+    Args:
+        n: Number of training points.
+        d: Input dimensionality.
+
+    Returns:
+        Tuple of inputs of shape (n, d) and standardized targets of shape (n, 1).
+    """
     torch.manual_seed(0)
     X = torch.rand(n, d, dtype=torch.double)
-    y = (X.sum(dim=-1, keepdim=True) + 0.01 * torch.randn(n, 1, dtype=torch.double))
+    y = X.sum(dim=-1, keepdim=True) + 0.01 * torch.randn(n, 1, dtype=torch.double)
     # standardize like _build_train_data does
     y = (y - y.mean()) / (y.std() + 1e-9)
     return X, y
 
 
-def test_fit_model_default_attaches_no_lengthscale_prior_override():
-    """Absent lengthscale_prior -> BoTorch's default dimension-scaled LogNormal
-    prior is used (loc = sqrt(2) + 0.5*ln(d))."""
+def test_fit_model_default_attaches_no_lengthscale_prior_override() -> None:
+    """Absent lengthscale_prior leaves BoTorch's dimension-scaled default prior.
+
+    The default is LogNormal with loc = sqrt(2) + 0.5*ln(d).
+    """
     opt = _bare_opt_agent()
     X, y = _train_data(d=3)
     model = opt._fit_model(ModelConfig(), X, y)
@@ -237,19 +267,19 @@ def test_fit_model_default_attaches_no_lengthscale_prior_override():
     assert float(prior.loc) == pytest.approx(expected_loc, rel=1e-4)
 
 
-def test_fit_model_applies_configured_lengthscale_prior():
+def test_fit_model_applies_configured_lengthscale_prior() -> None:
+    """_fit_model applies a configured lengthscale prior."""
     opt = _bare_opt_agent()
     X, y = _train_data(d=2)
-    mc = ModelConfig(
-        lengthscale_prior=LengthscalePriorConfig(loc=0.5, scale=0.75)
-    )
+    mc = ModelConfig(lengthscale_prior=LengthscalePriorConfig(loc=0.5, scale=0.75))
     model = opt._fit_model(mc, X, y)
     prior = model.covar_module.lengthscale_prior
     assert float(prior.loc) == pytest.approx(0.5)
     assert float(prior.scale) == pytest.approx(0.75)
 
 
-def test_fit_model_applies_noise_floor():
+def test_fit_model_applies_noise_floor() -> None:
+    """_fit_model applies the configured noise floor."""
     opt = _bare_opt_agent()
     X, y = _train_data()
     mc = ModelConfig(noise_floor=0.05, initial_noise=0.06)
@@ -259,16 +289,24 @@ def test_fit_model_applies_noise_floor():
     assert float(constraint.lower_bound) == pytest.approx(0.05)
 
 
-def test_propose_one_passes_acquisition_config(monkeypatch):
-    """Custom acquisition knobs must reach optimize_acqf and the sampler must
-    use the configured mc_samples sample shape."""
+def test_propose_one_passes_acquisition_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Custom acquisition knobs reach optimize_acqf with the mc_samples shape.
+
+    The sampler on the acquisition function must use the configured sample shape.
+    """
     import smaug.agents.async_simoptagent as mod
 
-    captured = {}
+    captured: dict[str, object] = {}
 
-    def fake_optimize_acqf(**kwargs):
+    def fake_optimize_acqf(
+        **kwargs: object,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Capture optimize_acqf kwargs and return a fixed candidate."""
         captured.update(kwargs)
-        d = kwargs["bounds"].shape[-1]
+        # kwargs mixes tensors, ints, dicts and the acqf; bounds is a Tensor.
+        d = cast(torch.Tensor, kwargs["bounds"]).shape[-1]
         return torch.full((1, d), 0.5, dtype=torch.double), torch.tensor(0.0)
 
     monkeypatch.setattr(mod, "optimize_acqf", fake_optimize_acqf)
@@ -293,15 +331,21 @@ def test_propose_one_passes_acquisition_config(monkeypatch):
     assert acq_value == pytest.approx(0.0)
 
 
-def test_propose_one_default_uses_no_sampler(monkeypatch):
+def test_propose_one_default_uses_no_sampler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """With mc_samples unset, no sampler is passed (BoTorch implicit default)."""
     import smaug.agents.async_simoptagent as mod
 
-    captured = {}
+    captured: dict[str, object] = {}
 
-    def fake_optimize_acqf(**kwargs):
+    def fake_optimize_acqf(
+        **kwargs: object,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Capture optimize_acqf kwargs and return a fixed candidate."""
         captured.update(kwargs)
-        d = kwargs["bounds"].shape[-1]
+        # kwargs mixes tensors, ints, dicts and the acqf; bounds is a Tensor.
+        d = cast(torch.Tensor, kwargs["bounds"]).shape[-1]
         return torch.full((1, d), 0.5, dtype=torch.double), torch.tensor(0.0)
 
     monkeypatch.setattr(mod, "optimize_acqf", fake_optimize_acqf)
@@ -321,7 +365,8 @@ def test_propose_one_default_uses_no_sampler(monkeypatch):
 # ---------------------------------------------------------------------------
 # Sobol config default equals prior behavior
 # ---------------------------------------------------------------------------
-def test_sobol_config_defaults():
+def test_sobol_config_defaults() -> None:
+    """SobolConfig defaults match the previous hardcoded behavior."""
     s = SobolConfig.from_dict(None)
     assert s.scramble is True
     assert s.seed is None

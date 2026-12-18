@@ -71,6 +71,7 @@ def _setup_signal_handlers(
         run: OptimizationRun object to mark as done
         opt_agent: AsyncSimOptAgent to cancel tasks
     """
+
     def handle_signal(signum: int, frame: types.FrameType | None) -> None:
         # Note: frame argument is required by Python's signal handler interface
         # (signal.signal expects handlers with signature: handler(signum, frame))
@@ -126,10 +127,7 @@ def _setup_signal_handlers(
     signal.signal(signal.SIGTERM, handle_signal)
     signal.signal(signal.SIGINT, handle_signal)
 
-    _append_event(
-        run_dir,
-        "signal_handlers_registered | signals=SIGUSR1,SIGTERM,SIGINT"
-    )
+    _append_event(run_dir, "signal_handlers_registered | signals=SIGUSR1,SIGTERM,SIGINT")
 
 
 def _write_json(path: str, data: object) -> None:
@@ -255,9 +253,7 @@ def _append_bo_diagnostics(
         if not isinstance(ticks, list):
             ticks = []
         ticks.extend(records)
-        ticks = _downsample_ticks(
-            ticks, cfg.max_ticks_retained, cfg.downsample_factor
-        )
+        ticks = _downsample_ticks(ticks, cfg.max_ticks_retained, cfg.downsample_factor)
 
         envelope = {
             "version": 1,
@@ -412,17 +408,14 @@ def prepare_run_directory(
     """
     # Generate unique run_id (matches format in AsyncSimOptAgent.start_run)
     run_id = (
-        time.strftime("opt-%Y%m%d-%H%M%S-")
-        + f"{int(time.time()*1000)%10000:04d}"
+        time.strftime("opt-%Y%m%d-%H%M%S-") + f"{int(time.time() * 1000) % 10000:04d}"
     )
 
     # Create directory structure matching AsyncSimOptAgent.start_run()
     # {workspace}/{run_prefix}_{setup_tool_name}/{run_id}/
-    run_dir = os.path.abspath(os.path.join(
-        workspace,
-        run_prefix + f"_{setup_tool_name}",
-        run_id
-    ))
+    run_dir = os.path.abspath(
+        os.path.join(workspace, run_prefix + f"_{setup_tool_name}", run_id)
+    )
 
     # Create directory structure
     _ensure_dir(run_dir)
@@ -602,8 +595,7 @@ def main(argv: list[str] | None = None) -> int:
         run_id = Path(run_dir).name
         if not os.path.exists(run_dir):
             print(
-                f"Error: Pre-created run directory not found: {run_dir}",
-                file=sys.stderr
+                f"Error: Pre-created run directory not found: {run_dir}", file=sys.stderr
             )
             return 2
 
@@ -612,14 +604,14 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"Error: toolpack.resolved.json not found in {run_dir}. "
                 "Was prepare_run_directory() called?",
-                file=sys.stderr
+                file=sys.stderr,
             )
             return 2
         if not os.path.exists(os.path.join(run_dir, "run_spec.json")):
             print(
                 f"Error: run_spec.json not found in {run_dir}. "
                 "Was prepare_run_directory() called?",
-                file=sys.stderr
+                file=sys.stderr,
             )
             return 2
 
@@ -667,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except Exception as e:
         print(f"Error starting optimization run: {e}", file=sys.stderr)
-        if 'run_dir' in locals():
+        if "run_dir" in locals():
             _append_event(run_dir, f"run_start_failed | error={e}")
         return 3
 
@@ -678,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
         # This shouldn't happen, but log if it does
         _append_event(
             run_dir,
-            f"warning | run_dir_mismatch | expected={run_dir} actual={actual_run_dir}"
+            f"warning | run_dir_mismatch | expected={run_dir} actual={actual_run_dir}",
         )
 
     _append_event(run_dir, f"run_started | run_id={run_id}")
@@ -735,9 +727,7 @@ def main(argv: list[str] | None = None) -> int:
                     task.cancel()
                 if cancel_jobs:
                     try:
-                        asyncio.run(
-                            opt_agent.cancel_all_jobs(run, reason=cancel_reason)
-                        )
+                        asyncio.run(opt_agent.cancel_all_jobs(run, reason=cancel_reason))
                     except Exception:
                         pass
 
@@ -765,15 +755,12 @@ def main(argv: list[str] | None = None) -> int:
                             )
                             try:
                                 asyncio.run(
-                                    opt_agent.cancel_all_jobs(
-                                        run, reason=cancel_reason
-                                    )
+                                    opt_agent.cancel_all_jobs(run, reason=cancel_reason)
                                 )
                                 _append_event(run_dir, "simulation_jobs_cancelled")
                             except Exception as e:
                                 _append_event(
-                                    run_dir,
-                                    f"error_cancelling_jobs | error={e}"
+                                    run_dir, f"error_cancelling_jobs | error={e}"
                                 )
                     except Exception as e:
                         _append_event(run_dir, f"error_reading_stop_flag | error={e}")
@@ -967,9 +954,7 @@ def resume_main(argv: list[str] | None = None) -> int:
     if merged_spec.get("sim_output_file") is not None:
         resume_kwargs["sim_output_file"] = str(merged_spec.get("sim_output_file"))
     if merged_spec.get("postprocess_tool_name") is not None:
-        resume_kwargs["postprocess_tool_name"] = (
-            merged_spec.get("postprocess_tool_name")
-        )
+        resume_kwargs["postprocess_tool_name"] = merged_spec.get("postprocess_tool_name")
     if merged_spec.get("setup_args") is not None:
         resume_kwargs["setup_args"] = merged_spec.get("setup_args")
     if merged_spec.get("submit_args") is not None:
@@ -1028,7 +1013,7 @@ def resume_main(argv: list[str] | None = None) -> int:
     # Determine status cadence
     status_interval = float(
         args.status_interval or merged_spec.get("tick_seconds", 15.0)
-        )
+    )
 
     run = opt_agent.run
     if run is None:
@@ -1083,9 +1068,7 @@ def resume_main(argv: list[str] | None = None) -> int:
                     task.cancel()
                 if cancel_jobs:
                     try:
-                        asyncio.run(
-                            opt_agent.cancel_all_jobs(run, reason=cancel_reason)
-                        )
+                        asyncio.run(opt_agent.cancel_all_jobs(run, reason=cancel_reason))
                     except Exception:
                         pass
 
@@ -1113,15 +1096,12 @@ def resume_main(argv: list[str] | None = None) -> int:
                             )
                             try:
                                 asyncio.run(
-                                    opt_agent.cancel_all_jobs(
-                                        run, reason=cancel_reason
-                                    )
+                                    opt_agent.cancel_all_jobs(run, reason=cancel_reason)
                                 )
                                 _append_event(run_dir, "simulation_jobs_cancelled")
                             except Exception as e:
                                 _append_event(
-                                    run_dir,
-                                    f"error_cancelling_jobs | error={e}"
+                                    run_dir, f"error_cancelling_jobs | error={e}"
                                 )
                     except Exception as e:
                         _append_event(run_dir, f"error_reading_stop_flag | error={e}")

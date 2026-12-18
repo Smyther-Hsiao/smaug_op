@@ -197,6 +197,11 @@ class Recommendation:
     note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize to a JSON-friendly dict.
+
+        Returns:
+            Mapping of field names to JSON-serializable values.
+        """
         return asdict(self)
 
 
@@ -212,6 +217,11 @@ class DiagnosticResult:
     recommendation: Recommendation | None = None
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize to a JSON-friendly dict.
+
+        Returns:
+            Mapping of field names to JSON-serializable values.
+        """
         d = {
             "id": self.id,
             "title": self.title,
@@ -240,6 +250,11 @@ class BoHealthReport:
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize to a JSON-friendly dict.
+
+        Returns:
+            Mapping of field names to JSON-serializable values.
+        """
         return {
             "run_id": self.run_id,
             "goal": self.goal,
@@ -253,6 +268,11 @@ class BoHealthReport:
         }
 
     def worst_severity(self) -> str:
+        """Return the most severe severity level across all diagnostics.
+
+        Returns:
+            One of ``"ok"``, ``"info"``, ``"warn"`` or ``"critical"``.
+        """
         worst = "ok"
         for d in self.diagnostics:
             if SEVERITY_ORDER.get(d.severity, 0) > SEVERITY_ORDER.get(worst, 0):
@@ -345,9 +365,7 @@ def _diagnostic_a_lengthscale_scale(
     }
     if exp_dist:
         evidence["mean_ratio_to_baseline"] = mean_ls / float(exp_dist)
-        evidence["per_dim_ratio_to_baseline"] = [
-            v / float(exp_dist) for v in ls
-        ]
+        evidence["per_dim_ratio_to_baseline"] = [v / float(exp_dist) for v in ls]
 
     # Thresholds relative to the expected-distance baseline r_d.
     # ell >> r_d -> oversmoothing; ell << r_d -> over-exploration.
@@ -426,9 +444,11 @@ def _diagnostic_b_anisotropy(
             ),
         )
     ls = [float(v) for v in tick["gp"]["lengthscales"]]
-    names = param_names if len(param_names) == len(ls) else [
-        f"dim{i}" for i in range(len(ls))
-    ]
+    names = (
+        param_names
+        if len(param_names) == len(ls)
+        else [f"dim{i}" for i in range(len(ls))]
+    )
     per_dim = {names[i]: ls[i] for i in range(len(ls))}
     lo = min(ls)
     hi = max(ls)
@@ -526,20 +546,18 @@ def _diagnostic_c_collapse(
 
     # Decide health.
     acq_declining = len(acq_traj) >= 3 and acq_traj[-1] < acq_traj[0]
-    metric_improving = (
-        len(best_trace) >= 2 and best_trace[-1] > best_trace[0] + 1e-12
-    )
+    metric_improving = len(best_trace) >= 2 and best_trace[-1] > best_trace[0] + 1e-12
     clustered = (
-        mean_pd is not None
-        and exp_dist
-        and float(mean_pd) < 0.5 * float(exp_dist)
+        mean_pd is not None and exp_dist and float(mean_pd) < 0.5 * float(exp_dist)
     )
 
     severity = "ok"
     recommendation: Recommendation | None = None
     if acq_declining and clustered and not metric_improving:
         severity = "warn"
-        suggested = round(min(0.5, max(0.05, float(exp_dist) * 0.5)), 3) if exp_dist else 0.2
+        suggested = (
+            round(min(0.5, max(0.05, float(exp_dist) * 0.5)), 3) if exp_dist else 0.2
+        )
         recommendation = Recommendation(
             knob="optimizer.model.lengthscale_prior.median",
             direction="decrease",
@@ -555,7 +573,9 @@ def _diagnostic_c_collapse(
         )
     elif acq_declining and metric_improving:
         severity = "ok"
-        intuition += " Here acquisition declined while the metric improved: healthy exploitation."
+        intuition += (
+            " Here acquisition declined while the metric improved: healthy exploitation."
+        )
     return DiagnosticResult(
         id="C",
         title="Posterior-uncertainty collapse vs. healthy convergence",
@@ -768,7 +788,7 @@ def _diagnostic_f_failure_region(
         succ_arr = np.asarray(success_coords, dtype=float)
         n_near_fail = 0
         n_props = 0
-        recent = bo_ticks[-min(len(bo_ticks), 10):]
+        recent = bo_ticks[-min(len(bo_ticks), 10) :]
         for t in recent:
             acq = t.get("acquisition")
             if not isinstance(acq, dict):
@@ -831,7 +851,7 @@ def _diagnostic_g_acqf_effort(
     # Near-duplicate proposals: small nn_dist_of_proposal repeated.
     small_nn = 0
     n_checked = 0
-    for t in bo_ticks[-min(len(bo_ticks), 10):]:
+    for t in bo_ticks[-min(len(bo_ticks), 10) :]:
         geom = t.get("data_geometry")
         if isinstance(geom, dict) and geom.get("nn_dist_of_proposal") is not None:
             n_checked += 1
@@ -1086,9 +1106,7 @@ def render_report_text(report: BoHealthReport) -> str:
         if d.recommendation:
             r = d.recommendation
             sv = f" -> {r.suggested_value}" if r.suggested_value is not None else ""
-            lines.append(
-                f"    fix: {r.direction} {r.knob}{sv} (via {r.operation})"
-            )
+            lines.append(f"    fix: {r.direction} {r.knob}{sv} (via {r.operation})")
             if r.note:
                 lines.append(f"         {r.note}")
         lines.append("")
@@ -1107,7 +1125,7 @@ def render_report_text(report: BoHealthReport) -> str:
     return "\n".join(lines)
 
 
-def _fmt(v: Any) -> str:
+def _fmt(v: object) -> str:
     if isinstance(v, float):
         return f"{v:.4g}"
     if isinstance(v, list):

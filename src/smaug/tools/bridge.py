@@ -217,7 +217,7 @@ def _parse_response(stdout: str) -> dict[str, object] | None:
     for line in reversed(stdout.splitlines()):
         if line.startswith(RESPONSE_MARKER):
             try:
-                decoded = json.loads(line[len(RESPONSE_MARKER):])
+                decoded = json.loads(line[len(RESPONSE_MARKER) :])
             except json.JSONDecodeError:
                 return None
             return decoded if isinstance(decoded, dict) else None

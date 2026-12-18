@@ -339,10 +339,7 @@ def test_toolpack_rejects_list_cancel() -> None:
         _write_toolpack(
             tp_path,
             tmp,
-            cancel_line=(
-                "  cancel:\n"
-                "    - smaug.tools.toy.branin:cancel_branin_local"
-            ),
+            cancel_line=("  cancel:\n    - smaug.tools.toy.branin:cancel_branin_local"),
         )
         with pytest.raises(ValueError, match="single tool reference"):
             load_toolpack(tp_path)
@@ -375,10 +372,12 @@ def test_cancel_all_jobs_threads_reason() -> None:
         owning._active_jobs["100"] = JobInfo(job_id="100", status=JobStatus.RUNNING)
         owning._active_jobs["101"] = JobInfo(job_id="101", status=JobStatus.PENDING)
         trials = [
-            TrialRecord(trial_id=0, params={}, x_normalized=[], job_id="100",
-                        status="RUNNING"),
-            TrialRecord(trial_id=1, params={}, x_normalized=[], job_id="101",
-                        status="PENDING"),
+            TrialRecord(
+                trial_id=0, params={}, x_normalized=[], job_id="100", status="RUNNING"
+            ),
+            TrialRecord(
+                trial_id=1, params={}, x_normalized=[], job_id="101", status="PENDING"
+            ),
         ]
         # cancel_all_jobs only accesses run.trials and run.owning_agent.
         run = SimpleNamespace(trials=trials, owning_agent=owning)
@@ -403,8 +402,9 @@ def test_cancel_all_jobs_default_reason_user() -> None:
         owning = opt._subagent
         owning._active_jobs["200"] = JobInfo(job_id="200", status=JobStatus.RUNNING)
         trials = [
-            TrialRecord(trial_id=0, params={}, x_normalized=[], job_id="200",
-                        status="RUNNING"),
+            TrialRecord(
+                trial_id=0, params={}, x_normalized=[], job_id="200", status="RUNNING"
+            ),
         ]
         run = SimpleNamespace(trials=trials, owning_agent=owning)
 
@@ -445,16 +445,31 @@ def _resubmit_selection(trials: list[TrialRecord]) -> tuple[list[int], list[int]
 def test_resume_gating_user_vs_walltime_vs_legacy() -> None:
     """User-cancelled trials are skipped; walltime and legacy None are resubmitted."""
     trials = [
-        TrialRecord(trial_id=0, params={}, x_normalized=[], status="CANCELLED",
-                    cancel_reason="user"),
-        TrialRecord(trial_id=1, params={}, x_normalized=[], status="CANCELLED",
-                    cancel_reason="orchestrator_walltime"),
-        TrialRecord(trial_id=2, params={}, x_normalized=[], status="CANCELLED",
-                    cancel_reason=None),  # legacy
-        TrialRecord(trial_id=3, params={}, x_normalized=[], status="COMPLETED",
-                    metric=1.0),
+        TrialRecord(
+            trial_id=0,
+            params={},
+            x_normalized=[],
+            status="CANCELLED",
+            cancel_reason="user",
+        ),
+        TrialRecord(
+            trial_id=1,
+            params={},
+            x_normalized=[],
+            status="CANCELLED",
+            cancel_reason="orchestrator_walltime",
+        ),
+        TrialRecord(
+            trial_id=2,
+            params={},
+            x_normalized=[],
+            status="CANCELLED",
+            cancel_reason=None,
+        ),  # legacy
+        TrialRecord(
+            trial_id=3, params={}, x_normalized=[], status="COMPLETED", metric=1.0
+        ),
     ]
     to_resubmit, skipped = _resubmit_selection(trials)
     assert to_resubmit == [1, 2]
     assert skipped == [0]
-

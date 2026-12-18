@@ -175,10 +175,48 @@ changes.
 
 ---
 
-## Open decisions
+## Decisions (resolved 2026-12-18)
 
-- Part 1: put the pytest warning filters in `pyproject.toml` (applies
-  locally) or only in CI.
-- Part 2: annotate and document all the tests, or relax `ANN` and `D10x` for
-  `tests/**`.
-- Part 2: whether to add `.git-blame-ignore-revs` for the format commit.
+- Part 1: the pytest warning filters go in `pyproject.toml`, so they apply
+  locally and in CI. Step 3 of Part 1 (CI-only flags) is dropped.
+- Part 2: annotate and document all of the tests (option a). There are no
+  per-file ignores for `tests/**`.
+- Part 2: add `.git-blame-ignore-revs` for the format commit.
+
+## Execution order
+
+The work is on `smaug_ci`, starting from the merged `4390f49`.
+
+1. **Format pass alone.** Run `ruff format .`, then run `pytest` and stop.
+   The user commits this change by itself.
+2. Add that commit's SHA to `.git-blame-ignore-revs`.
+3. Part 1: fix the unclosed-file leaks and add the pytest
+   `filterwarnings` config.
+4. Part 2: run `ruff check --fix`, then fix `src/`, `docs/conf.py` and the
+   preview findings by hand. Then annotate and document `tests/` and
+   `smaug_bridge/tests/`.
+5. Part 3: fix the Sphinx docstrings, `_static`, and the `internal/*`
+   glob, and add `-W --keep-going` to `docbuild.yml`.
+6. CI: make "Lint SMAUG" blocking and remove the "Lint clean paths" step.
+7. Verify: `pytest`, all three ruff commands, and
+   `sphinx-build -W --keep-going` all exit 0.
+
+## Implementation notes (deviations from the plan)
+
+- **Sphinx docstrings.** The root cause was that napoleon does not recognize
+  the `Fields:` heading. Five dataclass docstrings in `async_simoptagent.py`
+  were renamed from `Fields:` to `Attributes:`, and `napoleon_use_ivar = True`
+  was set in `docs/conf.py`. Without that setting, `Attributes:` produces
+  "duplicate object description" warnings against autodoc's own
+  dataclass-field entries. Two more fixes:
+  - The formula in `LengthscalePriorConfig.resolve` became a literal block.
+  - The module docstring's `Notes:` body was indented.
+- **Empty `internal/*` glob.** Sphinx emits this warning without a `type`, so
+  `suppress_warnings` cannot match it. `docs/conf.py` instead adds a logging
+  filter that drops only the empty-glob warning for `internal/*`. `index.md`
+  is unchanged, so the private repo's `docs/internal/` hook still works.
+- **`_static`.** Added `docs/_static/.gitkeep` rather than removing
+  `html_static_path`.
+- **Intersphinx.** This could not be verified locally, because the proxy
+  returns 403 for docs.python.org. If the GitHub runners can't reach it
+  either, the strict docs build will fail on that warning.

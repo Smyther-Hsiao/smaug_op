@@ -22,6 +22,7 @@ import asyncio
 import logging
 import os
 import tempfile
+from collections.abc import Iterable
 
 from smaug.agents.async_simagent import JobInfo, JobStatus
 from smaug.agents.async_simoptagent import (
@@ -41,14 +42,18 @@ class _FakeSubagent:
     in which case it is METRIC_FAIL with no metric.
     """
 
-    def __init__(self, workspace, *, fail_indices=frozenset()):
+    def __init__(
+        self, workspace: str, *, fail_indices: Iterable[int] = frozenset()
+    ) -> None:
+        """Create the fake with a workspace and submission indices to fail."""
         self.workspace = workspace
         self._fail_indices = set(fail_indices)
         self._ji: dict[str, JobInfo] = {}
         self._counter = 0
         self.job_registry_path = os.path.join(workspace, "job_registry.json")
 
-    async def submit_job(self, **kwargs):
+    async def submit_job(self, **kwargs: object) -> str:
+        """Record a new job and return its sequential id."""
         idx = self._counter
         self._counter += 1
         job_id = f"job_{idx}"
@@ -69,20 +74,27 @@ class _FakeSubagent:
         self._ji[job_id] = ji
         return job_id
 
-    def get_job_info(self, job_id):
+    def get_job_info(self, job_id: str) -> JobInfo | None:
+        """Return the recorded JobInfo for ``job_id`` if any."""
         return self._ji.get(job_id)
 
-    async def postprocess_job(self, job_id):  # pragma: no cover - not needed
+    async def postprocess_job(
+        self, job_id: str
+    ) -> dict[str, float]:  # pragma: no cover - not needed
+        """Return the stored metric for ``job_id``."""
         ji = self._ji.get(job_id)
         if ji is not None and ji.metric_value is not None:
             return {"metric": ji.metric_value}
         raise AssertionError("postprocess should not be needed for these tests")
 
-    async def cancel_job(self, job_id, *, reason="user"):  # pragma: no cover
+    async def cancel_job(
+        self, job_id: str, *, reason: str = "user"
+    ) -> None:  # pragma: no cover
+        """Ignore cancellation requests (jobs are already terminal)."""
         return None
 
 
-def _make_run(subagent, **overrides) -> OptimizationRun:
+def _make_run(subagent: _FakeSubagent, **overrides: int) -> OptimizationRun:
     """Build a 2-D OptimizationRun wired to a fake subagent."""
     space = (
         '{"a": {"type": "real", "low": 0.0, "high": 1.0}, '
@@ -120,7 +132,8 @@ def _make_run(subagent, **overrides) -> OptimizationRun:
     return run
 
 
-def _make_opt(tmp) -> AsyncSimOptAgent:
+def _make_opt(tmp: str) -> AsyncSimOptAgent:
+    """Build a bare AsyncSimOptAgent rooted at the ``tmp`` workspace."""
     opt = AsyncSimOptAgent.__new__(AsyncSimOptAgent)
     opt.logger = logging.getLogger("test_sobol_redraw")
     opt.init_batch_idx = 0
@@ -130,9 +143,12 @@ def _make_opt(tmp) -> AsyncSimOptAgent:
     return opt
 
 
-def test_sobol_redraws_until_init_batch_size_successes():
-    """With a failing subset of initial trials, the run keeps drawing fresh
-    Sobol points until init_batch_size successful completions are obtained."""
+def test_sobol_redraws_until_init_batch_size_successes() -> None:
+    """Failed initial trials are replaced by fresh Sobol draws.
+
+    With a failing subset of initial trials, the run keeps drawing fresh
+    Sobol points until init_batch_size successful completions are obtained.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         # Fail the 2nd, 4th, and 6th submitted jobs (indices 1, 3, 5).
         subagent = _FakeSubagent(tmp, fail_indices={1, 3, 5})
@@ -159,9 +175,12 @@ def test_sobol_redraws_until_init_batch_size_successes():
         assert all(t.metric is not None for t in completed)
 
 
-def test_max_total_jobs_caps_sobol_with_accurate_error():
-    """When too many initial trials fail, max_total_jobs bounds the run and the
-    error names the initial-design shortfall (not the GP/dimensionality)."""
+def test_max_total_jobs_caps_sobol_with_accurate_error() -> None:
+    """max_total_jobs caps the Sobol phase with an accurate error message.
+
+    When too many initial trials fail, max_total_jobs bounds the run and the
+    error names the initial-design shortfall (not the GP/dimensionality).
+    """
     with tempfile.TemporaryDirectory() as tmp:
         # Every submitted job fails to produce a metric.
         subagent = _FakeSubagent(tmp, fail_indices=set(range(1000)))
@@ -186,9 +205,12 @@ def test_max_total_jobs_caps_sobol_with_accurate_error():
         assert "dimensional" not in run.error.lower()
 
 
-def test_no_failures_completes_without_extra_draws():
-    """Sanity check: with zero failures the run completes at exactly
-    init_batch_size successful trials."""
+def test_no_failures_completes_without_extra_draws() -> None:
+    """Zero failures means no extra Sobol draws are needed.
+
+    Sanity check: with zero failures the run completes at exactly
+    init_batch_size successful trials.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         subagent = _FakeSubagent(tmp, fail_indices=set())
         opt = _make_opt(tmp)

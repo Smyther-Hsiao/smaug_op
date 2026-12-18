@@ -17,10 +17,9 @@ Key features:
 - Pending-aware acquisition (qLogNoisyExpectedImprovement with fantasizing).
 
 Notes:
-
-- Requires torch + botorch + gpytorch at runtime for optimization.
-- Parameter space supports real and int ranges. Categorical is supported
-  via index encoding (choices -> integer index); decode is rounded.
+    - Requires torch + botorch + gpytorch at runtime for optimization.
+    - Parameter space supports real and int ranges. Categorical is supported
+      via index encoding (choices -> integer index); decode is rounded.
 """
 
 import os
@@ -104,6 +103,7 @@ class _Dim:
         high: Upper bound for real/int parameters (None for categorical).
         choices: List of possible values for categorical parameters (None for real/int).
     """
+
     name: str
     kind: str  # 'real' | 'int' | 'cat'
     low: float | int | None = None
@@ -115,7 +115,7 @@ class _Dim:
 class SpaceChangePolicy:
     """Policy class controlling how to translate params with a space change.
 
-    Fields:
+    Attributes:
         allow_additions: If True, missing parameters (new dims) are filled with
             `default_new_param_normalized` in normalized [0,1] space.
         allow_removals: If True, extra keys present in a params dict that are not
@@ -124,6 +124,7 @@ class SpaceChangePolicy:
         default_new_param_normalized: Default normalized value (in [0,1]) to use
             for newly added parameters when allow_additions is True.
     """
+
     allow_additions: bool = False
     allow_removals: bool = False
     default_new_param_normalized: float = 0.5
@@ -227,7 +228,7 @@ class AcquisitionConfig:
     numerical optimization knobs are exposed. ``q`` remains 1 (batch behavior is
     emulated by appending pending points between proposals) and is not exposed.
 
-    Fields:
+    Attributes:
         num_restarts: ``optimize_acqf`` multi-start count.
         raw_samples: ``optimize_acqf`` raw sample count for initialization.
         batch_limit: ``optimize_acqf`` options["batch_limit"].
@@ -238,6 +239,7 @@ class AcquisitionConfig:
         prune_baseline: qLogNEI ``prune_baseline``.
         cache_root: qLogNEI ``cache_root``.
     """
+
     num_restarts: int = 20
     raw_samples: int = 512
     batch_limit: int = 5
@@ -246,13 +248,33 @@ class AcquisitionConfig:
     prune_baseline: bool = True
     cache_root: bool = True
 
-    _ALLOWED = frozenset({
-        "num_restarts", "raw_samples", "batch_limit", "maxiter",
-        "mc_samples", "prune_baseline", "cache_root",
-    })
+    _ALLOWED = frozenset(
+        {
+            "num_restarts",
+            "raw_samples",
+            "batch_limit",
+            "maxiter",
+            "mc_samples",
+            "prune_baseline",
+            "cache_root",
+        }
+    )
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "AcquisitionConfig":
+        """Build a validated AcquisitionConfig from its run-spec mapping.
+
+        Args:
+            d: The run-spec ``optimizer.acquisition`` mapping. ``None`` or empty yields
+                all defaults.
+
+        Returns:
+            The parsed AcquisitionConfig.
+
+        Raises:
+            ValueError: If ``d`` is not a mapping, has unknown keys, or has
+                an invalid value.
+        """
         if not d:
             return cls()
         if not isinstance(d, dict):
@@ -276,6 +298,11 @@ class AcquisitionConfig:
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "num_restarts": self.num_restarts,
             "raw_samples": self.raw_samples,
@@ -308,6 +335,7 @@ class LengthscalePriorConfig:
     override, so BoTorch's dimension-scaled default LogNormal prior is used
     exactly as before.
     """
+
     median: float | None = None
     confidence: float | None = None
     loc: float | None = None
@@ -321,6 +349,19 @@ class LengthscalePriorConfig:
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "LengthscalePriorConfig":
+        """Build a validated LengthscalePriorConfig from its run-spec mapping.
+
+        Args:
+            d: The run-spec ``optimizer.model.lengthscale_prior`` mapping.
+                ``None`` or empty yields all defaults.
+
+        Returns:
+            The parsed LengthscalePriorConfig.
+
+        Raises:
+            ValueError: If ``d`` is not a mapping, has unknown keys, or has
+                an invalid value.
+        """
         if not d:
             return cls()
         if not isinstance(d, dict):
@@ -371,8 +412,7 @@ class LengthscalePriorConfig:
     def is_configured(self) -> bool:
         """True if any prior override was supplied (friendly or raw)."""
         return any(
-            v is not None
-            for v in (self.median, self.confidence, self.loc, self.scale)
+            v is not None for v in (self.median, self.confidence, self.loc, self.scale)
         )
 
     def resolve(self) -> tuple[float, float] | None:
@@ -380,10 +420,12 @@ class LengthscalePriorConfig:
 
         Returns ``None`` when nothing is configured (inherit BoTorch default).
 
-        Friendly-form mapping (documented + pinned by test):
+        Friendly-form mapping (documented + pinned by test)::
+
             loc = ln(median)
             scale = _DEFAULT_SCALE / confidence   (if confidence given)
                     _DEFAULT_SCALE                (if confidence omitted)
+
         Raw-form: uses loc/scale directly, filling the missing one from the
         BoTorch default scale / a neutral loc where necessary.
         """
@@ -403,6 +445,11 @@ class LengthscalePriorConfig:
         return (float(loc), float(scale))
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "median": self.median,
             "confidence": self.confidence,
@@ -419,7 +466,7 @@ class ModelConfig:
     selector. Numerical/observation-noise knobs and the lengthscale prior are
     exposed.
 
-    Fields:
+    Attributes:
         noise_floor: GaussianLikelihood noise_constraint = GreaterThan(noise_floor).
             A MODELING statement about observation noise; raising it smooths the
             posterior.
@@ -431,6 +478,7 @@ class ModelConfig:
         lengthscale_prior: The RBF lengthscale prior (primary explore/exploit
             control). See :class:`LengthscalePriorConfig`.
     """
+
     noise_floor: float = 1e-4
     initial_noise: float = 1e-3
     cholesky_jitter: float = 1e-4
@@ -439,13 +487,31 @@ class ModelConfig:
         default_factory=LengthscalePriorConfig
     )
 
-    _ALLOWED = frozenset({
-        "noise_floor", "initial_noise", "cholesky_jitter",
-        "cholesky_max_tries", "lengthscale_prior",
-    })
+    _ALLOWED = frozenset(
+        {
+            "noise_floor",
+            "initial_noise",
+            "cholesky_jitter",
+            "cholesky_max_tries",
+            "lengthscale_prior",
+        }
+    )
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ModelConfig":
+        """Build a validated ModelConfig from its run-spec mapping.
+
+        Args:
+            d: The run-spec ``optimizer.model`` mapping. ``None`` or empty yields
+                all defaults.
+
+        Returns:
+            The parsed ModelConfig.
+
+        Raises:
+            ValueError: If ``d`` is not a mapping, has unknown keys, or has
+                an invalid value.
+        """
         if not d:
             return cls()
         if not isinstance(d, dict):
@@ -472,6 +538,11 @@ class ModelConfig:
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "noise_floor": self.noise_floor,
             "initial_noise": self.initial_noise,
@@ -485,11 +556,12 @@ class ModelConfig:
 class SobolConfig:
     """Initial-design Sobol engine settings.
 
-    Fields:
+    Attributes:
         scramble: SobolEngine ``scramble``.
         seed: SobolEngine ``seed``; ``None`` = non-deterministic (current
             behavior).
     """
+
     scramble: bool = True
     seed: int | None = None
 
@@ -497,6 +569,19 @@ class SobolConfig:
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "SobolConfig":
+        """Build a validated SobolConfig from its run-spec mapping.
+
+        Args:
+            d: The run-spec ``optimizer.sobol`` mapping. ``None`` or empty yields
+                all defaults.
+
+        Returns:
+            The parsed SobolConfig.
+
+        Raises:
+            ValueError: If ``d`` is not a mapping, has unknown keys, or has
+                an invalid value.
+        """
         if not d:
             return cls()
         if not isinstance(d, dict):
@@ -509,8 +594,7 @@ class SobolConfig:
             seed = d["seed"]
             if isinstance(seed, bool) or not isinstance(seed, int):
                 raise ValueError(
-                    f"optimizer config 'seed' must be an integer or null, got "
-                    f"{seed!r}."
+                    f"optimizer config 'seed' must be an integer or null, got {seed!r}."
                 )
             if seed < 0:
                 raise ValueError(
@@ -520,6 +604,11 @@ class SobolConfig:
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {"scramble": self.scramble, "seed": self.seed}
 
 
@@ -530,6 +619,7 @@ class OptimizerConfig:
     Built from the run-spec ``optimizer:`` block via :meth:`from_dict`. All
     defaults reproduce the previously-hardcoded behavior exactly.
     """
+
     acquisition: AcquisitionConfig = field(default_factory=AcquisitionConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
     sobol: SobolConfig = field(default_factory=SobolConfig)
@@ -557,6 +647,11 @@ class OptimizerConfig:
         )
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "acquisition": self.acquisition.to_dict(),
             "model": self.model.to_dict(),
@@ -574,7 +669,7 @@ class DiagnosticsConfig:
     diagnostics ON, at most 500 retained tick records, downsampling older records
     by a factor of 2 when the cap is exceeded.
 
-    Fields:
+    Attributes:
         enabled: When True (default), the orchestrator captures a diagnostics
             record on each BO tick (and lightweight "no model" records during the
             Sobol/init phase) and the runner persists them to
@@ -589,6 +684,7 @@ class DiagnosticsConfig:
             k-th older record (k = ``downsample_factor``), always preserving the
             first and last records.
     """
+
     enabled: bool = True
     max_ticks_retained: int = 500
     downsample_factor: int = 2
@@ -619,13 +715,17 @@ class DiagnosticsConfig:
             df = _require_positive_int(d["downsample_factor"], "downsample_factor")
             if df < 2:
                 raise ValueError(
-                    "diagnostics config 'downsample_factor' must be >= 2, "
-                    f"got {df}."
+                    f"diagnostics config 'downsample_factor' must be >= 2, got {df}."
                 )
             kwargs["downsample_factor"] = df
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "enabled": self.enabled,
             "max_ticks_retained": self.max_ticks_retained,
@@ -684,9 +784,9 @@ class _SpaceCodec:
             space_json: JSON string defining a parameter space mapping, e.g.::
 
                 {
-                  "lr": {"type": "real", "low": 1e-4, "high": 1e-1},
-                  "steps": {"type": "int", "low": 10, "high": 200},
-                  "solver": {"type": "cat", "choices": ["a", "b", "c"]}
+                    "lr": {"type": "real", "low": 1e-4, "high": 1e-1},
+                    "steps": {"type": "int", "low": 10, "high": 200},
+                    "solver": {"type": "cat", "choices": ["a", "b", "c"]},
                 }
 
         Returns:
@@ -755,10 +855,8 @@ class _SpaceCodec:
         return xs
 
     def encode_one_with_policy(
-        self,
-        params: dict[str, object],
-        policy: SpaceChangePolicy
-        ) -> list[float]:
+        self, params: dict[str, object], policy: SpaceChangePolicy
+    ) -> list[float]:
         """Encode a parameter dictionary respecting a space-change policy.
 
         This helper is intended for restart scenarios where an existing trial's
@@ -952,6 +1050,7 @@ class TrialRecord:
         status: Current status of the trial (PENDING/RUNNING/COMPLETED/FAILED/CANCELLED)
         metric: Evaluation metric value if completed, or None otherwise
     """
+
     trial_id: int
     params: dict[str, object]
     x_normalized: list[float]
@@ -1020,6 +1119,7 @@ class OptimizationRun:
         done: Whether the optimization run is complete
         error: Error message if the run failed, or None
     """
+
     run_id: str
     setup_tool_name: str
     codec: _SpaceCodec
@@ -1074,7 +1174,6 @@ class OptimizationRun:
         self.trials.append(tr)
         if tr.job_id is not None:
             self.trials_by_job_id[str(tr.job_id)] = tr
-
 
     def completed_count(self) -> int:
         """Count the number of successfully completed trials.
@@ -1148,16 +1247,14 @@ class AsyncSimOptAgent:
         os.makedirs(self.workspace, exist_ok=True)
         self.default_run_dirname = default_run_dirname
         self.default_deck_filename = default_deck_filename
-        self.init_batch_idx = 0 # track samples submitted in the initial design
+        self.init_batch_idx = 0  # track samples submitted in the initial design
 
         if sim_agent is None:
             raise ValueError("sim_agent must be an AsyncSimAgent instance")
 
         # Optionally nest the subagent workspace for consistency
         if override_subagent_workspaces:
-            sub_ws = os.path.abspath(
-                os.path.join(self.workspace, "async_subagent_0")
-                )
+            sub_ws = os.path.abspath(os.path.join(self.workspace, "async_subagent_0"))
             os.makedirs(sub_ws, exist_ok=True)
             sim_agent.workspace = sub_ws
         else:
@@ -1175,8 +1272,8 @@ class AsyncSimOptAgent:
         if not self.logger.handlers:
             handler = logging.StreamHandler()
             fmt = logging.Formatter(
-                '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-                )
+                "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+            )
             handler.setFormatter(fmt)
             self.logger.addHandler(handler)
             self.logger.setLevel(logging.INFO)
@@ -1187,8 +1284,7 @@ class AsyncSimOptAgent:
         setup_names = list(reg.get("setup", {}).keys())
         if len(setup_names) != 1:
             raise ValueError(
-                "sim_agent must expose exactly one setup tool; "
-                f"found {len(setup_names)}"
+                f"sim_agent must expose exactly one setup tool; found {len(setup_names)}"
             )
         self._setup_name: str = setup_names[0]
         post_names = list(reg.get("postprocess", {}).keys())
@@ -1323,6 +1419,9 @@ class AsyncSimOptAgent:
             optimizer_config: Optional :class:`OptimizerConfig` with
                 BoTorch/GPyTorch/Sobol tunables. When ``None``, all defaults are
                 used, reproducing the previously-hardcoded behavior exactly.
+            diagnostics_config: Optional :class:`DiagnosticsConfig` controlling
+                BO health-diagnostics persistence. When ``None``, defaults are
+                used (diagnostics enabled).
 
         Returns:
             Unique run_id for the new optimization run.
@@ -1379,11 +1478,9 @@ class AsyncSimOptAgent:
         # Then `optimize_runner.main()` will be called with a `run_dir` argument and
         # `AsyncSimOptAgent.start_run()` will execute locally within `run_dir` using
         # workspace derived from `run_dir`.
-        run_base_dir = os.path.abspath(os.path.join(
-            owning.workspace,
-            run_prefix + f"_{setup_tool_name}",
-            run_id
-        ))
+        run_base_dir = os.path.abspath(
+            os.path.join(owning.workspace, run_prefix + f"_{setup_tool_name}", run_id)
+        )
 
         # Point the owning agent's registry at this run's directory. All job
         # reads/writes for this run stay within the run's `opt-<TIMESTAMP>`
@@ -1607,9 +1704,7 @@ class AsyncSimOptAgent:
                     base_opt = base.get("optimizer")
                     override_opt = override.get("optimizer")
                     if isinstance(base_opt, dict) and isinstance(override_opt, dict):
-                        merged["optimizer"] = _deep_merge_dicts(
-                            base_opt, override_opt
-                        )
+                        merged["optimizer"] = _deep_merge_dicts(base_opt, override_opt)
                     else:
                         merged["optimizer"] = override_opt
                 elif key == "diagnostics":
@@ -1619,9 +1714,7 @@ class AsyncSimOptAgent:
                     # the others recorded in the base run_spec.json.
                     base_diag = base.get("diagnostics")
                     override_diag = override.get("diagnostics")
-                    if isinstance(base_diag, dict) and isinstance(
-                        override_diag, dict
-                    ):
+                    if isinstance(base_diag, dict) and isinstance(override_diag, dict):
                         merged["diagnostics"] = _deep_merge_dicts(
                             base_diag, override_diag
                         )
@@ -1801,7 +1894,7 @@ class AsyncSimOptAgent:
             ):
                 raise ValueError(
                     "job_registry.json malformed: expected active/completed"
-                    )
+                )
         except json.JSONDecodeError as e:
             raise ValueError(f"job_registry.json malformed JSON: {e}")
 
@@ -1856,8 +1949,9 @@ class AsyncSimOptAgent:
                 else DEFAULT_MAX_TOTAL_JOBS
             ),
             run_prefix=str(merged_spec.get("run_prefix", "async_opt")),
-            deck_filename=(merged_spec.get("deck_filename")
-                           or self.default_deck_filename),
+            deck_filename=(
+                merged_spec.get("deck_filename") or self.default_deck_filename
+            ),
             sim_output_file=str(merged_spec.get("sim_output_file", "sim.output")),
             postprocess_tool_name=merged_spec.get("postprocess_tool_name"),
             setup_args=merged_spec.get("setup_args"),
@@ -1972,9 +2066,9 @@ class AsyncSimOptAgent:
                     run.best_params = dict(tr.params)
                 else:
                     better = (
-                        tr.metric > run.best_metric
-                    ) if run.goal == "max" else (
-                        tr.metric < run.best_metric
+                        (tr.metric > run.best_metric)
+                        if run.goal == "max"
+                        else (tr.metric < run.best_metric)
                     )
                     if better:
                         run.best_metric = tr.metric
@@ -2058,8 +2152,7 @@ class AsyncSimOptAgent:
         if os.path.exists(trial_dir):
             timestamp = time.strftime("%Y%m%d_%H%M%S")
             archive_dir = os.path.join(
-                run_dir,
-                f"trial_{tr.trial_id:04d}_cancelled_{timestamp}"
+                run_dir, f"trial_{tr.trial_id:04d}_cancelled_{timestamp}"
             )
             try:
                 shutil.move(trial_dir, archive_dir)
@@ -2100,14 +2193,10 @@ class AsyncSimOptAgent:
             # this record when the resubmitted job completes.
             run.trials_by_job_id[str(new_job_id)] = tr
 
-            self.logger.info(
-                f"Resubmitted trial {tr.trial_id} as job {new_job_id}"
-            )
+            self.logger.info(f"Resubmitted trial {tr.trial_id} as job {new_job_id}")
 
         except Exception as e:
-            self.logger.error(
-                f"Failed to resubmit trial {tr.trial_id}: {e}"
-            )
+            self.logger.error(f"Failed to resubmit trial {tr.trial_id}: {e}")
             # Leave as CANCELLED if resubmission fails
 
     # --------------------------- Orchestration loop --------------------------
@@ -2175,15 +2264,19 @@ class AsyncSimOptAgent:
                 await self._collect_completions(run)
 
                 # Stop condition: enough successful evals and nothing left running.
-                if (run.completed_count() >= run.total_evals
-                    and run.in_flight_count() == 0):
+                if (
+                    run.completed_count() >= run.total_evals
+                    and run.in_flight_count() == 0
+                ):
                     run.done = True
                     break
 
                 # Check if we've hit the maximum total jobs limit
                 total_submitted = len(run.trials)
-                if (run.max_total_jobs is not None and
-                    total_submitted >= run.max_total_jobs):
+                if (
+                    run.max_total_jobs is not None
+                    and total_submitted >= run.max_total_jobs
+                ):
                     self.logger.warning(
                         f"Run {run.run_id} reached max_total_jobs limit "
                         f"({run.max_total_jobs}). Stopping submission."
@@ -2233,13 +2326,12 @@ class AsyncSimOptAgent:
                     # fresh Sobol points to replace any that failed, without
                     # over-submitting beyond what's needed for the initial design.
                     remaining_needed = max(
-                        0,
-                        init_n - run.completed_count() - run.in_flight_count()
+                        0, init_n - run.completed_count() - run.in_flight_count()
                     )
                 else:
                     remaining_needed = max(
                         0,
-                        run.total_evals - run.completed_count() - run.in_flight_count()
+                        run.total_evals - run.completed_count() - run.in_flight_count(),
                     )
 
                 # Also limit by remaining budget if max_total_jobs is set
@@ -2285,9 +2377,11 @@ class AsyncSimOptAgent:
                     # trip this guard -- the loop should keep proposing new
                     # candidates, and repeated failures are bounded by the
                     # `max_total_jobs` check above.
-                    if (len(run.trials) == trials_before
+                    if (
+                        len(run.trials) == trials_before
                         and run.in_flight_count() == 0
-                        and run.completed_count() < run.total_evals):
+                        and run.completed_count() < run.total_evals
+                    ):
                         run.error = (
                             f"Optimization stalled unexpectedly: no new trials "
                             f"were launched or recorded this tick while "
@@ -2297,9 +2391,7 @@ class AsyncSimOptAgent:
                             f"{'sobol' if in_sobol_phase else 'gp'}). This is an "
                             f"internal error; please report it."
                         )
-                        self.logger.error(
-                            f"Run {run.run_id} stalled: {run.error}"
-                        )
+                        self.logger.error(f"Run {run.run_id} stalled: {run.error}")
                         run.done = True
                         break
 
@@ -2320,12 +2412,12 @@ class AsyncSimOptAgent:
             self.logger.info(f"Orchestration finished for {run.run_id}")
 
     async def _submit_sobol_batch(
-            self,
-            run: OptimizationRun,
-            sobol: SobolEngine,
-            n: int,
-            n_total: int | None = None,
-            ) -> None:
+        self,
+        run: OptimizationRun,
+        sobol: SobolEngine,
+        n: int,
+        n_total: int | None = None,
+    ) -> None:
         """Submit a batch of freshly-drawn points from a Sobol sequence.
 
         Used for initial exploration of the parameter space before enough data
@@ -2385,11 +2477,8 @@ class AsyncSimOptAgent:
             )
 
     async def _submit_model_batch(
-            self,
-            run: OptimizationRun,
-            n: int,
-            device: torch.device
-            ) -> None:
+        self, run: OptimizationRun, n: int, device: torch.device
+    ) -> None:
         """Submit model-proposed points and launch them as simulation trials.
 
         This method is called by :meth:`_orchestrate_run` once a run has enough
@@ -2501,11 +2590,11 @@ class AsyncSimOptAgent:
             )
 
     async def _submit_one(
-            self,
-            run: OptimizationRun,
-            params: dict[str, object],
-            x_normalized: list[float],
-            ) -> None:
+        self,
+        run: OptimizationRun,
+        params: dict[str, object],
+        x_normalized: list[float],
+    ) -> None:
         """Submit a single trial to the simulation agent.
 
         Creates a trial record and submits the corresponding job to the
@@ -2527,12 +2616,14 @@ class AsyncSimOptAgent:
         run.next_trial_idx += 1
         # Create run directory under the subagent's workspace instead of optimizer
         # workspace. This ensures path compatibility with the subagent's validation.
-        run_dir = os.path.abspath(os.path.join(
-            run.owning_agent.workspace,  # Use subagent's workspace as base
-            run.run_prefix + f"_{run.setup_tool_name}",
-            f"{run.run_id}",
-            f"trial_{tr_id:04d}"
-        ))
+        run_dir = os.path.abspath(
+            os.path.join(
+                run.owning_agent.workspace,  # Use subagent's workspace as base
+                run.run_prefix + f"_{run.setup_tool_name}",
+                f"{run.run_id}",
+                f"trial_{tr_id:04d}",
+            )
+        )
 
         # Submit job via subagent.
         #
@@ -2581,7 +2672,7 @@ class AsyncSimOptAgent:
                 params=params,
                 x_normalized=x_normalized,
                 job_id=str(job_id),
-                status="PENDING"
+                status="PENDING",
             )
             run.register_trial(tr)
             run.in_flight[str(job_id)] = tr_id
@@ -2610,7 +2701,7 @@ class AsyncSimOptAgent:
                 x_normalized=x_normalized,
                 job_id=None,  # No real SLURM job_id since submission failed
                 status=failure_status,
-                )
+            )
             run.register_trial(tr)
             # Don't add to in_flight since it never started
 
@@ -2693,7 +2784,7 @@ class AsyncSimOptAgent:
                         except Exception as e:
                             self.logger.warning(
                                 f"Postprocess error for job {job_id}: {e}"
-                                )
+                            )
                             metric_val = None
 
                     # If we still can't produce a usable metric, treat the trial as
@@ -2704,7 +2795,7 @@ class AsyncSimOptAgent:
                         self.logger.warning(
                             f"Completed job {job_id} missing metric; "
                             f"trial {tr_id} marked FAILED"
-                            )
+                        )
                     else:
                         # Record a successful completion and update best-so-far.
                         tr.status = "COMPLETED"
@@ -2729,7 +2820,7 @@ class AsyncSimOptAgent:
 
                         self.logger.info(
                             f"Trial {tr_id} completed with metric {tr.metric}"
-                            )
+                        )
 
                 elif ji.status == JobStatus.CANCELLED:
                     # Cancellations do not contribute training data. Copy the
@@ -2740,7 +2831,7 @@ class AsyncSimOptAgent:
                     tr.cancel_reason = ji.cancel_reason
                     self.logger.info(
                         f"Trial {tr_id} ended with status {ji.status.value}"
-                        )
+                    )
                 else:
                     # Any failure status (FAILED/SETUP_FAIL/SUBMIT_FAIL/
                     # SIMULATION_FAIL/METRIC_FAIL) does not contribute training
@@ -2749,13 +2840,13 @@ class AsyncSimOptAgent:
                     tr.metric = None
                     self.logger.info(
                         f"Trial {tr_id} ended with status {ji.status.value}"
-                        )
+                    )
 
     def _build_train_data(
-            self,
-            run: OptimizationRun,
-            device: torch.device,
-            ) -> tuple[Tensor, Tensor]:
+        self,
+        run: OptimizationRun,
+        device: torch.device,
+    ) -> tuple[Tensor, Tensor]:
         """Build training tensors from completed trials.
 
         Extracts normalized parameters and metrics from completed trials on the
@@ -2781,7 +2872,7 @@ class AsyncSimOptAgent:
             print(
                 "[WARNING!!! - AsyncSimOptAgent._build_train_data] "
                 "Input samples empty, automatically replaced with 0.5!!"
-                )
+            )
             xs = [[0.5] * run.codec.dim]
             ys = [[0.0]]
 
@@ -2819,9 +2910,7 @@ class AsyncSimOptAgent:
         return X, Y
 
     # ---------------------- BO health diagnostics ---------------------------
-    def _diagnostic_build_reference(
-        self, run: OptimizationRun
-    ) -> dict[str, object]:
+    def _diagnostic_build_reference(self, run: OptimizationRun) -> dict[str, object]:
         """Build the one-time diagnostics reference block for this run.
 
         Computed once at run start (drained by the runner into the file's
@@ -2942,9 +3031,7 @@ class AsyncSimOptAgent:
 
             try:
                 noise = model.likelihood.noise
-                gp["noise"] = float(
-                    noise.detach().double().cpu().reshape(-1)[0].item()
-                )
+                gp["noise"] = float(noise.detach().double().cpu().reshape(-1)[0].item())
             except Exception as e:
                 gp["fit_ok"] = False
                 gp.setdefault("warning", f"noise read failed: {e}")
@@ -3114,13 +3201,13 @@ class AsyncSimOptAgent:
         return model
 
     def _propose_one(
-            self,
-            acq_cfg: AcquisitionConfig,
-            model_cfg: ModelConfig,
-            model: SingleTaskGP,
-            train_X: Tensor,
-            X_pending: Tensor | None,
-            ) -> tuple[Tensor, float | None]:
+        self,
+        acq_cfg: AcquisitionConfig,
+        model_cfg: ModelConfig,
+        model: SingleTaskGP,
+        train_X: Tensor,
+        X_pending: Tensor | None,
+    ) -> tuple[Tensor, float | None]:
         r"""Propose a new point by maximizing a GP-based acquisition function.
 
         Given the current posterior GP (from :meth:`_fit_model`) and a baseline set of

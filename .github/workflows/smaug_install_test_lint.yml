@@ -30,9 +30,9 @@ jobs:
     - name: Install SMAUG
       run: pip install -e ".[test]"
 
-    # -Werror is intentionally omitted (unlike Yoke): third-party torch
-    # deprecation warnings and unclosed-file ResourceWarnings in the tests
-    # would currently fail the run.
+    # Warnings are errors via [tool.pytest.ini_options] filterwarnings in
+    # pyproject.toml (equivalent to Yoke's -Werror, minus one upstream torch
+    # deprecation).
     - name: Test with pytest
       run: |
         pytest -v --cov-config=pyproject.toml \
@@ -43,18 +43,10 @@ jobs:
       with:
         file: ./coverage/lcov.info
 
-    # Whole-repo lint is informational until existing ruff debt is cleaned up.
+    # The whole repo is ruff-clean; keep it that way.
     - name: Lint SMAUG
       run: |
         ruff check
         ruff check --preview
         ruff format --check --diff
-      continue-on-error: true
-
-    # Paths that already pass `ruff check`; blocking so they stay clean. Add
-    # paths here (and format/preview checks) as more of the repo is cleaned.
-    - name: Lint clean paths
-      run: |
-        ruff check src/smaug/cli.py src/smaug/toolpack.py src/smaug/orchestrator \
-          smaug_bridge deploy_bridge.py
       continue-on-error: false

@@ -60,8 +60,8 @@ and `module.attr` forms are accepted (resolved by `smaug.toolpack._import_ref`).
 ```python
 from smaug.toolpack import load_toolpack
 
-tp = load_toolpack("my_tools.yaml")     # -> ToolpackResolved
-agent = tp.create_async_simagent()      # -> AsyncSimAgent
+tp = load_toolpack("my_tools.yaml")  # -> ToolpackResolved
+agent = tp.create_async_simagent()  # -> AsyncSimAgent
 ```
 
 `load_toolpack` imports each referenced tool, verifies it is `@tool`-decorated,

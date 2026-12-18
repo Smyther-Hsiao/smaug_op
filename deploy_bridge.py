@@ -127,7 +127,7 @@ def probe_interpreter(python: str, preamble: str | None) -> dict[str, object]:
     )
     for line in reversed(proc.stdout.splitlines()):
         if line.startswith(RESPONSE_MARKER):
-            return json.loads(line[len(RESPONSE_MARKER):])
+            return json.loads(line[len(RESPONSE_MARKER) :])
     raise DeployError(
         f"Could not run {python} (returncode={proc.returncode}).\n"
         f"stderr:\n{proc.stderr[-4000:]}"

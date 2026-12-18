@@ -293,9 +293,7 @@ def cmd_resume_backend(ns: argparse.Namespace) -> int:
             sim_agent=sim_agent,
             override_subagent_workspaces=False,
         )
-        merged_spec = validation_agent.merge_run_specs(
-            base_spec, override_spec, policy
-        )
+        merged_spec = validation_agent.merge_run_specs(base_spec, override_spec, policy)
     except ValueError as e:
         # Policy violation (e.g., disallowed additions/removals). Surface the
         # precise reason so the user can add the appropriate --allow-* flag.
@@ -489,9 +487,7 @@ def cmd_stop(ns: argparse.Namespace) -> int:
     try:
         with open(stop_flag, "w", encoding="utf-8") as f:
             json.dump(payload, f)
-        print(
-            f"Stop requested. cancel_jobs={payload['cancel_jobs']} | flag={stop_flag}"
-        )
+        print(f"Stop requested. cancel_jobs={payload['cancel_jobs']} | flag={stop_flag}")
         print("The runner will detect this and stop on its next tick.")
         return 0
     except Exception as e:
@@ -721,9 +717,7 @@ def build_parser() -> argparse.ArgumentParser:
         "diagnose",
         help="Analyze BO health (lengthscales, exploration, conditioning)",
     )
-    p_diagnose.add_argument(
-        "--run-dir", required=True, help="Path to run directory"
-    )
+    p_diagnose.add_argument("--run-dir", required=True, help="Path to run directory")
     p_diagnose.add_argument(
         "--out",
         default=None,

@@ -26,10 +26,12 @@ from smaug.agents.utils import (
     _ensure_tool_has_required_args,
 )
 
+
 # Optional dependencies are imported lazily in helpers
 @dataclass
 class SimAgentDefaults:
     """Default initialization args for SimAgent."""
+
     workspace_subdir: str = "sim_agent"
     poll_interval: int = 60
     default_deck_filename: str = "input.in"
@@ -40,6 +42,7 @@ class SimAgentDefaults:
 @dataclass
 class ToolpackResolved:
     """Generator class for tools."""
+
     # Paths and defaults
     workspace: str
     sim_agent: SimAgentDefaults
@@ -58,15 +61,13 @@ class ToolpackResolved:
 
     # ------------------------- Convenience factories ------------------------
     def create_async_simagent(
-            self,
-            ) -> object:
+        self,
+    ) -> object:
         """Instantiate an AsyncSimAgent using this toolpack."""
         from smaug.agents.async_simagent import AsyncSimAgent  # local import
 
         kwargs = dict(
-            workspace=os.path.join(
-                self.workspace, self.sim_agent.workspace_subdir
-            ),
+            workspace=os.path.join(self.workspace, self.sim_agent.workspace_subdir),
             setup_tool=self.setup_tool,
             submit_tool=self.submit_tool,
             job_status_tool=self.job_status_tool,
@@ -96,9 +97,8 @@ def _split_ref(ref: str) -> tuple[str, str]:
         parts = ref.rsplit(".", 1)
         if len(parts) != 2:
             raise ValueError(
-                f"Invalid reference '{ref}', expected module:attr "
-                "or module.attr"
-                )
+                f"Invalid reference '{ref}', expected module:attr or module.attr"
+            )
         mod, attr = parts[0], parts[1]
     mod = mod.strip()
     attr = attr.strip()
@@ -114,9 +114,7 @@ def _import_ref(ref: str) -> object:
     try:
         return getattr(module, attr)
     except AttributeError as e:
-        raise ImportError(
-            f"Attribute '{attr}' not found in module '{mod}'"
-        ) from e
+        raise ImportError(f"Attribute '{attr}' not found in module '{mod}'") from e
 
 
 def _validate_tools(
@@ -129,9 +127,7 @@ def _validate_tools(
 ) -> None:
     # Setup tool must be decorated and require PATH_TO_DECK, DECK_FILE
     _ensure_decorated("setup", setup_tool)
-    _ensure_tool_has_required_args(
-        "setup", setup_tool, ["PATH_TO_DECK", "DECK_FILE"]
-    )
+    _ensure_tool_has_required_args("setup", setup_tool, ["PATH_TO_DECK", "DECK_FILE"])
 
     # Submit tool must be decorated and require PATH_TO_DECK, DECK_FILE
     _ensure_decorated("submit", submit_tool)
@@ -225,7 +221,7 @@ def load_toolpack(path: str) -> ToolpackResolved:
         default_deck_filename=str(sim_node.get("default_deck_filename", "input.in")),
         default_output_filename=str(
             sim_node.get("default_output_filename", "sim.output")
-            ),
+        ),
         max_concurrent_jobs=(
             int(sim_node["max_concurrent_jobs"])
             if "max_concurrent_jobs" in sim_node
@@ -277,12 +273,8 @@ def load_toolpack(path: str) -> ToolpackResolved:
     setup_tool = _import_ref(str(setup_ref))
     submit_tool = _import_ref(str(tools_node["submit"]))
     job_status_tool = _import_ref(str(tools_node["job_status"]))
-    postprocess_tool = (
-        _import_ref(str(post_ref)) if post_ref is not None else None
-    )
-    cancel_tool = (
-        _import_ref(str(cancel_ref)) if cancel_ref is not None else None
-    )
+    postprocess_tool = _import_ref(str(post_ref)) if post_ref is not None else None
+    cancel_tool = _import_ref(str(cancel_ref)) if cancel_ref is not None else None
 
     # Validate tools with required args
     _validate_tools(
