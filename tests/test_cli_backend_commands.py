@@ -1,9 +1,7 @@
 """Tests for submit-backend and resume-backend CLI commands."""
 
 import os
-import json
 import tempfile
-import shutil
 from unittest.mock import patch, MagicMock
 from langchain_core.tools import tool
 

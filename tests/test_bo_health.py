@@ -9,12 +9,15 @@ constraint that recommendations reference only exposed ``optimizer:`` knobs.
 import json
 import math
 import os
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from smaug.reporting.bo_health import (
     BoHealthReport,
+    DiagnosticResult,
     build_bo_health_report,
     expected_unit_cube_distance,
     load_bo_diagnostics,
@@ -26,28 +29,44 @@ from smaug.reporting.bo_health import (
 # Fixture helpers
 # ---------------------------------------------------------------------------
 def _write_run(
-    tmp_path,
+    tmp_path: Path,
     *,
-    bo_diag=None,
-    run_spec=None,
-    registry=None,
-    status=None,
-):
+    bo_diag: dict[str, Any] | None = None,
+    run_spec: dict[str, Any] | None = None,
+    registry: dict[str, Any] | None = None,
+    status: dict[str, Any] | None = None,
+) -> str:
+    """Write whichever run-directory JSON files are provided.
+
+    Args:
+        tmp_path: Directory to use as the run directory.
+        bo_diag: Payload for ``bo_diagnostics.json``, or None to omit it.
+        run_spec: Payload for ``run_spec.json``, or None to omit it.
+        registry: Payload for ``job_registry.json``, or None to omit it.
+        status: Payload for ``status.json``, or None to omit it.
+
+    Returns:
+        The run directory path as a string.
+    """
     d = str(tmp_path)
     # A run dir must contain BOTH status.json and job_registry.json for the CLI
     # _check_run_dir; the library only needs whatever is present.
-    if run_spec is not None:
-        json.dump(run_spec, open(os.path.join(d, "run_spec.json"), "w"))
-    if registry is not None:
-        json.dump(registry, open(os.path.join(d, "job_registry.json"), "w"))
-    if status is not None:
-        json.dump(status, open(os.path.join(d, "status.json"), "w"))
-    if bo_diag is not None:
-        json.dump(bo_diag, open(os.path.join(d, "bo_diagnostics.json"), "w"))
+    files = {
+        "run_spec.json": run_spec,
+        "job_registry.json": registry,
+        "status.json": status,
+        "bo_diagnostics.json": bo_diag,
+    }
+    for name, payload in files.items():
+        if payload is not None:
+            # Context manager so the handle is closed (no ResourceWarning).
+            with open(os.path.join(d, name), "w") as f:
+                json.dump(payload, f)
     return d
 
 
-def _reference(dim=2):
+def _reference(dim: int = 2) -> dict[str, float]:
+    """Build the ``reference`` block for a ``dim``-dimensional envelope."""
     return {
         "expected_uniform_distance": expected_unit_cube_distance(dim),
         "gp_min_samples": max(3, dim + 1),
@@ -57,21 +76,22 @@ def _reference(dim=2):
 
 def _bo_tick(
     *,
-    tick_index=1,
-    lengthscales=(0.5, 0.5),
-    noise=1e-4,
-    outputscale=0.8,
-    fit_ok=True,
-    cholesky_retries=None,
-    acq_log=-4.0,
-    proposed=(0.5, 0.5),
-    mean_pd=0.4,
-    min_pd=0.1,
-    nn_dist=0.1,
-    y_mean=1.5,
-    y_std=0.5,
-    warning=None,
-):
+    tick_index: int = 1,
+    lengthscales: tuple[float, ...] = (0.5, 0.5),
+    noise: float = 1e-4,
+    outputscale: float | None = 0.8,
+    fit_ok: bool = True,
+    cholesky_retries: int | None = None,
+    acq_log: float = -4.0,
+    proposed: tuple[float, float] = (0.5, 0.5),
+    mean_pd: float = 0.4,
+    min_pd: float = 0.1,
+    nn_dist: float = 0.1,
+    y_mean: float = 1.5,
+    y_std: float = 0.5,
+    warning: str | None = None,
+) -> dict[str, Any]:
+    """Build one synthetic BO-phase tick record with overridable fields."""
     gp = {"fit_ok": fit_ok, "lengthscales": list(lengthscales), "noise": noise}
     if outputscale is not None:
         gp["outputscale"] = outputscale
@@ -102,7 +122,10 @@ def _bo_tick(
     }
 
 
-def _envelope(ticks, dim=2, goal="max"):
+def _envelope(
+    ticks: list[dict[str, Any]], dim: int = 2, goal: str = "max"
+) -> dict[str, Any]:
+    """Wrap ticks in a ``bo_diagnostics.json`` envelope."""
     return {
         "version": 1,
         "run_id": "opt-test",
@@ -115,7 +138,8 @@ def _envelope(ticks, dim=2, goal="max"):
     }
 
 
-def _run_spec(optimizer=None):
+def _run_spec(optimizer: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build a minimal two-parameter run-spec, optionally with ``optimizer:``."""
     rs = {
         "goal": "max",
         "space": {
@@ -128,7 +152,8 @@ def _run_spec(optimizer=None):
     return rs
 
 
-def _find(report, diag_id):
+def _find(report: BoHealthReport, diag_id: str) -> DiagnosticResult:
+    """Return the diagnostic with id ``diag_id`` or fail the test."""
     for d in report.diagnostics:
         if d.id == diag_id:
             return d
@@ -138,11 +163,13 @@ def _find(report, diag_id):
 # ---------------------------------------------------------------------------
 # Test 1: expected_unit_cube_distance
 # ---------------------------------------------------------------------------
-def test_expected_distance_d1_is_one_third():
+def test_expected_distance_d1_is_one_third() -> None:
+    """In one dimension the expected distance is 1/3."""
     assert expected_unit_cube_distance(1) == pytest.approx(1.0 / 3.0, abs=1e-6)
 
 
-def test_expected_distance_matches_monte_carlo():
+def test_expected_distance_matches_monte_carlo() -> None:
+    """Expected distance agrees with a Monte Carlo estimate."""
     rng = np.random.default_rng(0)
     for d in (2, 3):
         n = 400_000
@@ -152,7 +179,8 @@ def test_expected_distance_matches_monte_carlo():
         assert expected_unit_cube_distance(d) == pytest.approx(mc, abs=5e-3)
 
 
-def test_expected_distance_rejects_bad_input():
+def test_expected_distance_rejects_bad_input() -> None:
+    """Non-positive or non-integer dimensions raise ValueError."""
     with pytest.raises(ValueError):
         expected_unit_cube_distance(0)
     with pytest.raises(ValueError):
@@ -162,7 +190,8 @@ def test_expected_distance_rejects_bad_input():
 # ---------------------------------------------------------------------------
 # Test 2: diagnostics A-G on synthetic fixtures
 # ---------------------------------------------------------------------------
-def test_diagnostic_a_oversmoothing_warns_and_recommends_shorten(tmp_path):
+def test_diagnostic_a_oversmoothing_warns_and_recommends_shorten(tmp_path: Path) -> None:
+    """Diagnostic A warns on oversmoothing and recommends shorter lengthscales."""
     # Lengthscales far above baseline r_2 ~ 0.52 -> oversmoothing.
     diag = _envelope([_bo_tick(lengthscales=(3.0, 4.5), mean_pd=0.4)])
     d = _write_run(
@@ -180,7 +209,10 @@ def test_diagnostic_a_oversmoothing_warns_and_recommends_shorten(tmp_path):
     assert a.recommendation.direction == "decrease"
 
 
-def test_diagnostic_a_over_exploration_warns_and_recommends_lengthen(tmp_path):
+def test_diagnostic_a_over_exploration_warns_and_recommends_lengthen(
+    tmp_path: Path,
+) -> None:
+    """Diagnostic A warns on over-exploration and recommends longer lengthscales."""
     # Lengthscales far below baseline -> over-exploration.
     diag = _envelope([_bo_tick(lengthscales=(0.05, 0.05))])
     d = _write_run(
@@ -196,7 +228,8 @@ def test_diagnostic_a_over_exploration_warns_and_recommends_lengthen(tmp_path):
     assert a.recommendation.direction == "increase"
 
 
-def test_diagnostic_a_healthy_is_ok(tmp_path):
+def test_diagnostic_a_healthy_is_ok(tmp_path: Path) -> None:
+    """Diagnostic A reports ok for baseline-scale lengthscales."""
     diag = _envelope([_bo_tick(lengthscales=(0.5, 0.5))])
     d = _write_run(
         tmp_path,
@@ -209,7 +242,8 @@ def test_diagnostic_a_healthy_is_ok(tmp_path):
     assert _find(report, "A").severity == "ok"
 
 
-def test_diagnostic_b_flags_inactive_param(tmp_path):
+def test_diagnostic_b_flags_inactive_param(tmp_path: Path) -> None:
+    """Diagnostic B flags a parameter with a huge lengthscale as inactive."""
     # dim a with huge lengthscale (> 3 r_d) => inactive; b normal.
     diag = _envelope([_bo_tick(lengthscales=(5.0, 0.5))])
     d = _write_run(
@@ -227,7 +261,8 @@ def test_diagnostic_b_flags_inactive_param(tmp_path):
     assert b.recommendation.knob == "space"
 
 
-def test_diagnostic_d_conditioning_retries_recommend_jitter(tmp_path):
+def test_diagnostic_d_conditioning_retries_recommend_jitter(tmp_path: Path) -> None:
+    """Diagnostic D recommends more jitter after Cholesky retries."""
     diag = _envelope([_bo_tick(cholesky_retries=2)])
     d = _write_run(
         tmp_path,
@@ -243,7 +278,8 @@ def test_diagnostic_d_conditioning_retries_recommend_jitter(tmp_path):
     assert dd.recommendation.direction == "increase"
 
 
-def test_diagnostic_d_fit_failure_is_critical(tmp_path):
+def test_diagnostic_d_fit_failure_is_critical(tmp_path: Path) -> None:
+    """Diagnostic D is critical when the GP fit failed."""
     diag = _envelope([_bo_tick(fit_ok=False, warning="lengthscale read failed: boom")])
     d = _write_run(
         tmp_path,
@@ -258,7 +294,8 @@ def test_diagnostic_d_fit_failure_is_critical(tmp_path):
     assert dd.severity == "critical"
 
 
-def test_diagnostic_c_premature_collapse(tmp_path):
+def test_diagnostic_c_premature_collapse(tmp_path: Path) -> None:
+    """Diagnostic C warns on premature posterior-uncertainty collapse."""
     # Acquisition declines, coverage stays poor (mean_pd << r_d), metric flat.
     ticks = [
         _bo_tick(tick_index=1, acq_log=-2.0, mean_pd=0.05),
@@ -295,7 +332,8 @@ def test_diagnostic_c_premature_collapse(tmp_path):
     assert c.recommendation.knob == "optimizer.model.lengthscale_prior.median"
 
 
-def test_diagnostic_f_failure_region(tmp_path):
+def test_diagnostic_f_failure_region(tmp_path: Path) -> None:
+    """Diagnostic F detects proposals clustering near failed trials."""
     # Proposals cluster near the failed corner (0.9, 0.9).
     ticks = [_bo_tick(tick_index=i, proposed=(0.88, 0.88)) for i in range(1, 6)]
     diag = _envelope(ticks)
@@ -333,7 +371,8 @@ def test_diagnostic_f_failure_region(tmp_path):
 # ---------------------------------------------------------------------------
 # Test 3: graceful degradation
 # ---------------------------------------------------------------------------
-def test_missing_bo_diagnostics_degrades_gracefully(tmp_path):
+def test_missing_bo_diagnostics_degrades_gracefully(tmp_path: Path) -> None:
+    """A run without bo_diagnostics.json yields a degraded report."""
     d = _write_run(
         tmp_path,
         run_spec=_run_spec(),
@@ -353,7 +392,8 @@ def test_missing_bo_diagnostics_degrades_gracefully(tmp_path):
 # ---------------------------------------------------------------------------
 # Test 4: BoHealthReport JSON round-trip
 # ---------------------------------------------------------------------------
-def test_report_json_round_trips(tmp_path):
+def test_report_json_round_trips(tmp_path: Path) -> None:
+    """The report serializes to JSON and reloads with its key fields."""
     diag = _envelope([_bo_tick(lengthscales=(3.0, 4.5))])
     d = _write_run(
         tmp_path,
@@ -375,7 +415,8 @@ def test_report_json_round_trips(tmp_path):
 # ---------------------------------------------------------------------------
 # Test 5: recommendations reference only exposed knobs
 # ---------------------------------------------------------------------------
-def test_recommendations_use_only_exposed_knobs(tmp_path):
+def test_recommendations_use_only_exposed_knobs(tmp_path: Path) -> None:
+    """Every recommendation targets an exposed optimizer knob."""
     from smaug.agents.async_simoptagent import (
         AcquisitionConfig,
         ModelConfig,
@@ -435,7 +476,8 @@ def test_recommendations_use_only_exposed_knobs(tmp_path):
 # ---------------------------------------------------------------------------
 # Test 6: sobol-only run (no BO ticks yet)
 # ---------------------------------------------------------------------------
-def test_sobol_only_run_headline(tmp_path):
+def test_sobol_only_run_headline(tmp_path: Path) -> None:
+    """A Sobol-only run is not degraded and says so in the headline."""
     diag = _envelope(
         [
             {

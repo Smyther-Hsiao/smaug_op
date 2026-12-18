@@ -57,7 +57,8 @@ class _RecordingTool:
         # Delegate everything (name, args_schema, ...) to the wrapped tool.
         return getattr(self._wrapped, item)
 
-    def invoke(self, payload, *args, **kwargs):
+    def invoke(self, payload: object, *args: object, **kwargs: object) -> object:
+        """Record the payload under this role, then delegate to the wrapped tool."""
         _invocations[self._role] = (
             dict(payload) if isinstance(payload, dict) else payload
         )
@@ -140,6 +141,7 @@ def _make_agent(workspace: str) -> AsyncSimAgent:
 
 
 def test_submit_job_routes_args_to_correct_tools() -> None:
+    """Static args reach only their own tool; optimizer params reach setup only."""
     _invocations.clear()
     with tempfile.TemporaryDirectory() as tmp:
         agent = _make_agent(tmp)

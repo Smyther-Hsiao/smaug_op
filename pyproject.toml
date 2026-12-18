@@ -45,6 +45,16 @@ smaug = "smaug.cli:main"
 requires = ["uv_build>=0.9.11,<0.10.0"]
 build-backend = "uv_build"
 
+[tool.pytest.ini_options]
+# Treat every warning as an error so new deprecations and resource leaks fail
+# fast, locally and in CI.
+filterwarnings = [
+    "error",
+    # Upstream: linear_operator (via botorch/gpytorch) calls torch.jit.script at
+    # import time. Remove once those packages drop it.
+    "ignore:`torch.jit.script` is deprecated:FutureWarning",
+]
+
 [tool.ruff]
 line-length = 89
 indent-width = 4

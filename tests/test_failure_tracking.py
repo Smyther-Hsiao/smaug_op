@@ -10,11 +10,10 @@ scheduler.
 """
 
 import asyncio
-import math
 import tempfile
 
 import pytest
-from langchain_core.tools import tool
+from langchain_core.tools import BaseTool, tool
 
 from smaug.agents.async_simagent import (
     AsyncSimAgent,
@@ -23,16 +22,23 @@ from smaug.agents.async_simagent import (
     FAILURE_STATUSES,
     TERMINAL_STATUSES,
 )
+from smaug.agents.async_simoptagent import (
+    AsyncSimOptAgent,
+    OptimizationRun,
+    TrialRecord,
+)
 
 
-def test_new_failure_statuses_exist():
+def test_new_failure_statuses_exist() -> None:
+    """The four granular failure statuses exist with matching values."""
     assert JobStatus.SETUP_FAIL.value == "SETUP_FAIL"
     assert JobStatus.SUBMIT_FAIL.value == "SUBMIT_FAIL"
     assert JobStatus.SIMULATION_FAIL.value == "SIMULATION_FAIL"
     assert JobStatus.METRIC_FAIL.value == "METRIC_FAIL"
 
 
-def test_grouping_sets_membership():
+def test_grouping_sets_membership() -> None:
+    """Failure and terminal grouping sets contain the expected statuses."""
     for s in (
         JobStatus.FAILED,
         JobStatus.SETUP_FAIL,
@@ -49,7 +55,8 @@ def test_grouping_sets_membership():
     assert JobStatus.RUNNING not in TERMINAL_STATUSES
 
 
-def test_is_failure_and_is_terminal_helpers():
+def test_is_failure_and_is_terminal_helpers() -> None:
+    """JobStatus.is_failure and is_terminal report correctly."""
     assert JobStatus.SETUP_FAIL.is_failure() is True
     assert JobStatus.METRIC_FAIL.is_terminal() is True
     assert JobStatus.COMPLETED.is_failure() is False
@@ -72,7 +79,17 @@ def _submit_ok(PATH_TO_DECK: str, DECK_FILE: str) -> str:
     return "1001"
 
 
-def _agent(workspace, **kw):
+def _agent(workspace: str, **kw: BaseTool) -> AsyncSimAgent:
+    """Build an AsyncSimAgent with fake tools.
+
+    Args:
+        workspace: Workspace directory for the agent.
+        **kw: Optional tool overrides (setup_tool, submit_tool,
+            postprocess_tool) and the required job_status_tool.
+
+    Returns:
+        The configured agent.
+    """
     return AsyncSimAgent(
         setup_tool=kw.get("setup_tool", _setup_ok),
         submit_tool=kw.get("submit_tool", _submit_ok),
@@ -89,9 +106,11 @@ def _status_running(PATH_TO_OUTPUT: str, SIM_OUTPUT_FILE: str, job_id: int) -> d
     return {"status": "RUNNING"}
 
 
-def test_terminal_failure_status_stops_monitoring():
-    """A job already in a specific failure status is treated as terminal:
-    check_job_status returns it unchanged without re-querying the tool."""
+def test_terminal_failure_status_stops_monitoring() -> None:
+    """A job already in a failure status is terminal.
+
+    check_job_status returns it unchanged without re-querying the tool.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         agent = _agent(tmp, job_status_tool=_status_running)
         agent._active_jobs["7"] = JobInfo(job_id="7", status=JobStatus.SIMULATION_FAIL)
@@ -111,7 +130,8 @@ def _submit_raises(PATH_TO_DECK: str, DECK_FILE: str) -> str:
     raise RuntimeError("sbatch boom")
 
 
-def test_setup_failure_records_setup_fail():
+def test_setup_failure_records_setup_fail() -> None:
+    """A failing setup tool records a SETUP_FAIL job."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _agent(tmp, setup_tool=_setup_raises, job_status_tool=_status_running)
         with pytest.raises(RuntimeError) as excinfo:
@@ -129,7 +149,8 @@ def test_setup_failure_records_setup_fail():
         assert agent.list_setup_failures() == [ji]
 
 
-def test_submit_failure_records_submit_fail():
+def test_submit_failure_records_submit_fail() -> None:
+    """A failing submit tool records a SUBMIT_FAIL job."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _agent(
             tmp,
@@ -160,7 +181,8 @@ def _status_cancelled(PATH_TO_OUTPUT: str, SIM_OUTPUT_FILE: str, job_id: int) ->
     return {"status": "CANCELLED"}
 
 
-def test_status_failed_maps_to_simulation_fail():
+def test_status_failed_maps_to_simulation_fail() -> None:
+    """A FAILED scheduler status maps to SIMULATION_FAIL."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _agent(tmp, job_status_tool=_status_failed)
         agent._active_jobs["9"] = JobInfo(job_id="9", status=JobStatus.RUNNING)
@@ -169,7 +191,8 @@ def test_status_failed_maps_to_simulation_fail():
         assert agent.get_job_info("9").status == JobStatus.SIMULATION_FAIL
 
 
-def test_status_cancelled_still_maps_to_cancelled():
+def test_status_cancelled_still_maps_to_cancelled() -> None:
+    """A CANCELLED scheduler status stays CANCELLED."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _agent(tmp, job_status_tool=_status_cancelled)
         agent._active_jobs["10"] = JobInfo(job_id="10", status=JobStatus.RUNNING)
@@ -201,7 +224,16 @@ def _pp_good(PATH_TO_OUTPUT: str, SIM_OUTPUT_FILE: str) -> dict:
     return {"metric": 3.5}
 
 
-def _completed_agent(tmp, pp_tool):
+def _completed_agent(tmp: str, pp_tool: BaseTool) -> AsyncSimAgent:
+    """Build an agent holding one COMPLETED job in its completed registry.
+
+    Args:
+        tmp: Temporary workspace and run directory.
+        pp_tool: Postprocess tool to attach.
+
+    Returns:
+        The configured agent.
+    """
     agent = _agent(tmp, job_status_tool=_status_running, postprocess_tool=pp_tool)
     ji = JobInfo(
         job_id="20",
@@ -214,28 +246,32 @@ def _completed_agent(tmp, pp_tool):
     return agent
 
 
-def test_postprocess_nan_raises_metric_error():
+def test_postprocess_nan_raises_metric_error() -> None:
+    """A NaN metric makes postprocess_job raise ValueError."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _completed_agent(tmp, _pp_nan)
         with pytest.raises(ValueError, match="Metric non-finite"):
             asyncio.run(agent.postprocess_job("20"))
 
 
-def test_postprocess_inf_raises_metric_error():
+def test_postprocess_inf_raises_metric_error() -> None:
+    """An Inf metric makes postprocess_job raise ValueError."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _completed_agent(tmp, _pp_inf)
         with pytest.raises(ValueError, match="Metric non-finite"):
             asyncio.run(agent.postprocess_job("20"))
 
 
-def test_postprocess_missing_metric_raises():
+def test_postprocess_missing_metric_raises() -> None:
+    """A missing numeric metric makes postprocess_job raise."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _completed_agent(tmp, _pp_missing)
         with pytest.raises(ValueError, match="no numeric 'metric'"):
             asyncio.run(agent.postprocess_job("20"))
 
 
-def test_postprocess_good_metric_ok():
+def test_postprocess_good_metric_ok() -> None:
+    """A finite metric is returned and stored on the job."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _completed_agent(tmp, _pp_good)
         result = asyncio.run(agent.postprocess_job("20"))
@@ -243,8 +279,16 @@ def test_postprocess_good_metric_ok():
         assert agent.get_job_info("20").metric_value == 3.5
 
 
-def _monitor_once_agent(tmp, pp_tool):
-    """Agent with one COMPLETED active job wired for the monitor to process."""
+def _monitor_once_agent(tmp: str, pp_tool: BaseTool) -> AsyncSimAgent:
+    """Build an agent with one COMPLETED active job for the monitor.
+
+    Args:
+        tmp: Temporary workspace and run directory.
+        pp_tool: Postprocess tool to attach.
+
+    Returns:
+        The configured agent.
+    """
     agent = _agent(tmp, job_status_tool=_status_running, postprocess_tool=pp_tool)
     ji = JobInfo(
         job_id="30",
@@ -257,14 +301,16 @@ def _monitor_once_agent(tmp, pp_tool):
     return agent
 
 
-async def _run_monitor(agent):
+async def _run_monitor(agent: AsyncSimAgent) -> None:
+    """Run the agent's job monitor once."""
     # check_job_status short-circuits on the already-terminal COMPLETED status,
     # so the monitor will proceed straight to postprocessing and then exit
     # (no remaining active jobs).
     await agent._monitor_jobs()
 
 
-def test_monitor_sets_metric_fail_on_nan():
+def test_monitor_sets_metric_fail_on_nan() -> None:
+    """The monitor marks a NaN-metric job as METRIC_FAIL."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _monitor_once_agent(tmp, _pp_nan)
         asyncio.run(_run_monitor(agent))
@@ -274,7 +320,8 @@ def test_monitor_sets_metric_fail_on_nan():
         assert "non-finite" in ji.error_message
 
 
-def test_monitor_keeps_completed_on_good_metric():
+def test_monitor_keeps_completed_on_good_metric() -> None:
+    """The monitor keeps COMPLETED for a finite metric."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _monitor_once_agent(tmp, _pp_good)
         asyncio.run(_run_monitor(agent))
@@ -283,24 +330,34 @@ def test_monitor_keeps_completed_on_good_metric():
         assert ji.metric_value == 3.5
 
 
-from smaug.agents.async_simoptagent import AsyncSimOptAgent, TrialRecord
-
-
 class _FakeSubagent:
     """Minimal stand-in exposing get_job_info for _collect_completions."""
 
-    def __init__(self, job_info):
+    def __init__(self, job_info: JobInfo) -> None:
+        """Index the given job info by its job id."""
         self._ji = {job_info.job_id: job_info}
 
-    def get_job_info(self, job_id):
+    def get_job_info(self, job_id: str) -> JobInfo | None:
+        """Return the stored job info, or None if unknown."""
         return self._ji.get(job_id)
 
-    async def postprocess_job(self, job_id):
+    async def postprocess_job(self, job_id: str) -> None:
+        """Fail the test if called."""
         raise AssertionError("should not be called for failure statuses")
 
 
-def _opt_run_with_trial(subagent, ji_status):
-    """Build a minimal OptimizationRun-like object for _collect_completions."""
+def _opt_run_with_trial(
+    subagent: _FakeSubagent, ji_status: JobStatus
+) -> tuple[OptimizationRun, TrialRecord]:
+    """Build a minimal OptimizationRun-like object for _collect_completions.
+
+    Args:
+        subagent: Fake owning agent.
+        ji_status: Job status under test (unused).
+
+    Returns:
+        The run and its single in-flight trial.
+    """
     from smaug.agents.async_simoptagent import OptimizationRun
 
     tr = TrialRecord(
@@ -330,7 +387,10 @@ def _opt_run_with_trial(subagent, ji_status):
         (JobStatus.METRIC_FAIL, "METRIC_FAIL"),
     ],
 )
-def test_collect_completions_propagates_failure_string(ji_status, expected):
+def test_collect_completions_propagates_failure_string(
+    ji_status: JobStatus, expected: str
+) -> None:
+    """Failure statuses propagate to the trial status string."""
     ji = JobInfo(job_id="500", status=ji_status)
     subagent = _FakeSubagent(ji)
     opt = AsyncSimOptAgent.__new__(AsyncSimOptAgent)
@@ -353,11 +413,13 @@ class _SubagentRaisesSetup:
     double used to exercise ``_submit_one``'s classification in isolation.
     """
 
-    def __init__(self, workspace):
+    def __init__(self, workspace: str) -> None:
+        """Store the workspace and an empty job registry."""
         self.workspace = workspace
-        self._ji = {}
+        self._ji: dict[str, JobInfo] = {}
 
-    async def submit_job(self, **kwargs):
+    async def submit_job(self, **kwargs: object) -> None:
+        """Record a SETUP_FAIL job and raise with the status attached."""
         self._ji["setup_failed_1"] = JobInfo(
             job_id="setup_failed_1",
             status=JobStatus.SETUP_FAIL,
@@ -368,7 +430,8 @@ class _SubagentRaisesSetup:
         err.smaug_job_status = JobStatus.SETUP_FAIL
         raise err
 
-    def list_setup_failures(self):
+    def list_setup_failures(self) -> list[JobInfo]:
+        """Return recorded failed jobs."""
         return [ji for ji in self._ji.values() if ji.status.is_failure()]
 
 
@@ -378,19 +441,25 @@ class _SubagentRaisesNoStatus:
     Exercises ``_submit_one``'s fallback to the generic ``FAILED`` status.
     """
 
-    def __init__(self, workspace):
+    def __init__(self, workspace: str) -> None:
+        """Store the workspace."""
         self.workspace = workspace
 
-    async def submit_job(self, **kwargs):
+    async def submit_job(self, **kwargs: object) -> None:
+        """Raise without attaching any job status."""
         raise RuntimeError("boom")
 
-    def list_setup_failures(self):
+    def list_setup_failures(self) -> list[JobInfo]:
+        """Return no failures."""
         return []
 
 
-def test_submit_one_records_specific_failure_status():
-    """When submit_job raises with a status attached, _submit_one records that
-    specific failure status (SETUP_FAIL here), not a generic FAILED."""
+def test_submit_one_records_specific_failure_status() -> None:
+    """Record the attached failure status when submit_job raises.
+
+    _submit_one records that specific status (SETUP_FAIL here), not a
+    generic FAILED.
+    """
     import logging
     from smaug.agents.async_simoptagent import OptimizationRun
 
@@ -430,9 +499,11 @@ def test_submit_one_records_specific_failure_status():
         assert run.trials[0].job_id is None
 
 
-def test_submit_one_falls_back_to_generic_failed():
-    """When submit_job raises WITHOUT an attached status, _submit_one records
-    the generic FAILED status."""
+def test_submit_one_falls_back_to_generic_failed() -> None:
+    """Fall back to FAILED when submit_job raises without an attached status.
+
+    _submit_one records the generic FAILED status in that case.
+    """
     import logging
     from smaug.agents.async_simoptagent import OptimizationRun
 
@@ -472,7 +543,8 @@ def test_submit_one_falls_back_to_generic_failed():
         assert run.trials[0].job_id is None
 
 
-def test_registry_roundtrip_preserves_failure_statuses():
+def test_registry_roundtrip_preserves_failure_statuses() -> None:
+    """Failure statuses survive a registry save and reload."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _agent(tmp, job_status_tool=_status_running)
         for jid, st, msg in [

@@ -1,0 +1,6 @@
+# Commits listed here are skipped by `git blame` when configured with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub applies this file automatically in its blame view.
+
+# Apply ruff format across repo
+199bf506a6a81ca2effc450ef4cf3a361c5adf9e

@@ -90,6 +90,7 @@ def _status_running(PATH_TO_OUTPUT: str, SIM_OUTPUT_FILE: str, job_id: int) -> d
 
 
 def _make_subagent(workspace: str, *, max_concurrent_jobs: int = 10) -> AsyncSimAgent:
+    """Build an AsyncSimAgent wired to the instrumented tool stubs."""
     return AsyncSimAgent(
         setup_tool=_setup_slow,
         submit_tool=_submit_ok,
@@ -130,15 +131,18 @@ def _make_run(opt: AsyncSimOptAgent, *, max_concurrent_jobs: int) -> Optimizatio
 # ---------------------------------------------------------------------------
 # setup_job offloads blocking work to a thread
 # ---------------------------------------------------------------------------
-def test_setup_job_offloads_blocking_invoke_to_thread():
-    """A single setup_job call must not run on the event loop thread's blocking
+def test_setup_job_offloads_blocking_invoke_to_thread() -> None:
+    """setup_job offloads its blocking tool call so setups overlap.
+
+    A single setup_job call must not run on the event loop thread's blocking
     path in a way that prevents other loop work; more concretely, two setup_job
-    calls gathered together should overlap (elapsed ~ one setup, not two)."""
+    calls gathered together should overlap (elapsed ~ one setup, not two).
+    """
     _reset_counters()
     with tempfile.TemporaryDirectory() as tmp:
         agent = _make_subagent(tmp)
 
-        async def _two_setups():
+        async def _two_setups() -> None:
             d1 = os.path.join(tmp, "d1")
             d2 = os.path.join(tmp, "d2")
             await asyncio.gather(
@@ -158,7 +162,8 @@ def test_setup_job_offloads_blocking_invoke_to_thread():
 # ---------------------------------------------------------------------------
 # _submit_sobol_batch submits concurrently
 # ---------------------------------------------------------------------------
-def test_submit_sobol_batch_is_concurrent():
+def test_submit_sobol_batch_is_concurrent() -> None:
+    """_submit_sobol_batch overlaps its per-trial setups."""
     _reset_counters()
     from torch.quasirandom import SobolEngine
 
@@ -171,7 +176,7 @@ def test_submit_sobol_batch_is_concurrent():
         n = 4
         run = _make_run(opt, max_concurrent_jobs=n)
 
-        async def _go():
+        async def _go() -> float:
             # Semaphore is normally created in _orchestrate_run; set it here for
             # the isolated batch call.
             opt._submit_semaphore = asyncio.Semaphore(run.max_concurrent_jobs)
@@ -193,7 +198,8 @@ def test_submit_sobol_batch_is_concurrent():
 # ---------------------------------------------------------------------------
 # Semaphore bounds concurrency to poolsize
 # ---------------------------------------------------------------------------
-def test_semaphore_bounds_concurrency_to_poolsize():
+def test_semaphore_bounds_concurrency_to_poolsize() -> None:
+    """The submit semaphore bounds concurrent setups to the pool size."""
     _reset_counters()
     from torch.quasirandom import SobolEngine
 
@@ -207,7 +213,7 @@ def test_semaphore_bounds_concurrency_to_poolsize():
         n = 6
         run = _make_run(opt, max_concurrent_jobs=pool)
 
-        async def _go():
+        async def _go() -> None:
             opt._submit_semaphore = asyncio.Semaphore(run.max_concurrent_jobs)
             sobol = SobolEngine(dimension=run.codec.dim, scramble=True)
             await opt._submit_sobol_batch(run, sobol, n, n)
@@ -224,7 +230,8 @@ def test_semaphore_bounds_concurrency_to_poolsize():
 # ---------------------------------------------------------------------------
 # _orchestrate_run creates the semaphore sized to poolsize
 # ---------------------------------------------------------------------------
-def test_orchestrate_run_creates_semaphore_sized_to_poolsize():
+def test_orchestrate_run_creates_semaphore_sized_to_poolsize() -> None:
+    """_orchestrate_run creates a semaphore sized to the pool."""
     _reset_counters()
     with tempfile.TemporaryDirectory() as tmp:
         sub = _make_subagent(os.path.join(tmp, "sub"))
@@ -256,7 +263,8 @@ def test_orchestrate_run_creates_semaphore_sized_to_poolsize():
 # appends records in completion order, so run.trials[trial_id] is the WRONG
 # record). See _collect_completions job_id-keyed lookup.
 # ---------------------------------------------------------------------------
-def test_completion_matches_trial_by_job_id_not_position():
+def test_completion_matches_trial_by_job_id_not_position() -> None:
+    """Completions are matched to trials by job id, not list position."""
     _reset_counters()
     with tempfile.TemporaryDirectory() as tmp:
         sub = _make_subagent(os.path.join(tmp, "sub"))

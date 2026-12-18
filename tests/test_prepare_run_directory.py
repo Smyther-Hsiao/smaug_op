@@ -4,8 +4,6 @@ import os
 import json
 import time
 import tempfile
-import shutil
-from pathlib import Path
 
 from smaug.orchestrator.optimize_runner import prepare_run_directory
 

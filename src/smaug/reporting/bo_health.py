@@ -197,6 +197,11 @@ class Recommendation:
     note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize to a JSON-friendly dict.
+
+        Returns:
+            Mapping of field names to JSON-serializable values.
+        """
         return asdict(self)
 
 
@@ -212,6 +217,11 @@ class DiagnosticResult:
     recommendation: Recommendation | None = None
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize to a JSON-friendly dict.
+
+        Returns:
+            Mapping of field names to JSON-serializable values.
+        """
         d = {
             "id": self.id,
             "title": self.title,
@@ -240,6 +250,11 @@ class BoHealthReport:
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize to a JSON-friendly dict.
+
+        Returns:
+            Mapping of field names to JSON-serializable values.
+        """
         return {
             "run_id": self.run_id,
             "goal": self.goal,
@@ -253,6 +268,11 @@ class BoHealthReport:
         }
 
     def worst_severity(self) -> str:
+        """Return the most severe severity level across all diagnostics.
+
+        Returns:
+            One of ``"ok"``, ``"info"``, ``"warn"`` or ``"critical"``.
+        """
         worst = "ok"
         for d in self.diagnostics:
             if SEVERITY_ORDER.get(d.severity, 0) > SEVERITY_ORDER.get(worst, 0):
@@ -1105,7 +1125,7 @@ def render_report_text(report: BoHealthReport) -> str:
     return "\n".join(lines)
 
 
-def _fmt(v: Any) -> str:
+def _fmt(v: object) -> str:
     if isinstance(v, float):
         return f"{v:.4g}"
     if isinstance(v, list):

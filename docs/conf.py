@@ -4,9 +4,9 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 """Sphinx configuration for the SMAUG documentation."""
 
+import logging
 import os
 import sys
-import types
 from datetime import datetime
 
 # -- Path setup --------------------------------------------------------------
@@ -50,6 +50,9 @@ autodoc_default_options = {
 napoleon_google_docstring = True
 napoleon_numpy_docstring = False
 napoleon_include_init_with_doc = True
+# Render ``Attributes:`` sections as an :ivar: field list. The default emits
+# attribute directives, which duplicate autodoc's own dataclass-field entries.
+napoleon_use_ivar = True
 
 # MyST (Markdown) configuration.
 myst_enable_extensions = [
@@ -82,3 +85,29 @@ intersphinx_mapping = {
 html_theme = "sphinx_rtd_theme"
 html_static_path = ["_static"]
 html_title = f"{project} {release}"
+
+
+# -- Site-specific docs hook -------------------------------------------------
+# index.md globs ``internal/*`` so deployments can drop extra pages into
+# docs/internal/. The public repo ships none, and Sphinx then warns that the glob
+# matched nothing. That warning has no ``type``, so ``suppress_warnings`` cannot
+# silence it; filter exactly that one message instead so ``-W`` builds pass.
+class _EmptyInternalGlobFilter(logging.Filter):
+    """Drop Sphinx's empty-glob warning for the ``internal/*`` toctree only."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Return False for the empty ``internal/*`` glob warning.
+
+        Args:
+            record: The log record emitted by Sphinx.
+
+        Returns:
+            Whether the record should be emitted.
+        """
+        is_empty_glob = getattr(record, "subtype", None) == "empty_glob"
+        return not (is_empty_glob and "internal/*" in record.getMessage())
+
+
+# Sphinx's loggers are namespaced under "sphinx."; the toctree directive logs
+# from ``sphinx.directives.other``.
+logging.getLogger("sphinx.sphinx.directives.other").addFilter(_EmptyInternalGlobFilter())

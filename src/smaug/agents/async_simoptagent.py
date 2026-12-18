@@ -17,10 +17,9 @@ Key features:
 - Pending-aware acquisition (qLogNoisyExpectedImprovement with fantasizing).
 
 Notes:
-
-- Requires torch + botorch + gpytorch at runtime for optimization.
-- Parameter space supports real and int ranges. Categorical is supported
-  via index encoding (choices -> integer index); decode is rounded.
+    - Requires torch + botorch + gpytorch at runtime for optimization.
+    - Parameter space supports real and int ranges. Categorical is supported
+      via index encoding (choices -> integer index); decode is rounded.
 """
 
 import os
@@ -116,7 +115,7 @@ class _Dim:
 class SpaceChangePolicy:
     """Policy class controlling how to translate params with a space change.
 
-    Fields:
+    Attributes:
         allow_additions: If True, missing parameters (new dims) are filled with
             `default_new_param_normalized` in normalized [0,1] space.
         allow_removals: If True, extra keys present in a params dict that are not
@@ -229,7 +228,7 @@ class AcquisitionConfig:
     numerical optimization knobs are exposed. ``q`` remains 1 (batch behavior is
     emulated by appending pending points between proposals) and is not exposed.
 
-    Fields:
+    Attributes:
         num_restarts: ``optimize_acqf`` multi-start count.
         raw_samples: ``optimize_acqf`` raw sample count for initialization.
         batch_limit: ``optimize_acqf`` options["batch_limit"].
@@ -263,6 +262,19 @@ class AcquisitionConfig:
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "AcquisitionConfig":
+        """Build a validated AcquisitionConfig from its run-spec mapping.
+
+        Args:
+            d: The run-spec ``optimizer.acquisition`` mapping. ``None`` or empty yields
+                all defaults.
+
+        Returns:
+            The parsed AcquisitionConfig.
+
+        Raises:
+            ValueError: If ``d`` is not a mapping, has unknown keys, or has
+                an invalid value.
+        """
         if not d:
             return cls()
         if not isinstance(d, dict):
@@ -286,6 +298,11 @@ class AcquisitionConfig:
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "num_restarts": self.num_restarts,
             "raw_samples": self.raw_samples,
@@ -332,6 +349,19 @@ class LengthscalePriorConfig:
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "LengthscalePriorConfig":
+        """Build a validated LengthscalePriorConfig from its run-spec mapping.
+
+        Args:
+            d: The run-spec ``optimizer.model.lengthscale_prior`` mapping.
+                ``None`` or empty yields all defaults.
+
+        Returns:
+            The parsed LengthscalePriorConfig.
+
+        Raises:
+            ValueError: If ``d`` is not a mapping, has unknown keys, or has
+                an invalid value.
+        """
         if not d:
             return cls()
         if not isinstance(d, dict):
@@ -390,10 +420,12 @@ class LengthscalePriorConfig:
 
         Returns ``None`` when nothing is configured (inherit BoTorch default).
 
-        Friendly-form mapping (documented + pinned by test):
+        Friendly-form mapping (documented + pinned by test)::
+
             loc = ln(median)
             scale = _DEFAULT_SCALE / confidence   (if confidence given)
                     _DEFAULT_SCALE                (if confidence omitted)
+
         Raw-form: uses loc/scale directly, filling the missing one from the
         BoTorch default scale / a neutral loc where necessary.
         """
@@ -413,6 +445,11 @@ class LengthscalePriorConfig:
         return (float(loc), float(scale))
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "median": self.median,
             "confidence": self.confidence,
@@ -429,7 +466,7 @@ class ModelConfig:
     selector. Numerical/observation-noise knobs and the lengthscale prior are
     exposed.
 
-    Fields:
+    Attributes:
         noise_floor: GaussianLikelihood noise_constraint = GreaterThan(noise_floor).
             A MODELING statement about observation noise; raising it smooths the
             posterior.
@@ -462,6 +499,19 @@ class ModelConfig:
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ModelConfig":
+        """Build a validated ModelConfig from its run-spec mapping.
+
+        Args:
+            d: The run-spec ``optimizer.model`` mapping. ``None`` or empty yields
+                all defaults.
+
+        Returns:
+            The parsed ModelConfig.
+
+        Raises:
+            ValueError: If ``d`` is not a mapping, has unknown keys, or has
+                an invalid value.
+        """
         if not d:
             return cls()
         if not isinstance(d, dict):
@@ -488,6 +538,11 @@ class ModelConfig:
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "noise_floor": self.noise_floor,
             "initial_noise": self.initial_noise,
@@ -501,7 +556,7 @@ class ModelConfig:
 class SobolConfig:
     """Initial-design Sobol engine settings.
 
-    Fields:
+    Attributes:
         scramble: SobolEngine ``scramble``.
         seed: SobolEngine ``seed``; ``None`` = non-deterministic (current
             behavior).
@@ -514,6 +569,19 @@ class SobolConfig:
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "SobolConfig":
+        """Build a validated SobolConfig from its run-spec mapping.
+
+        Args:
+            d: The run-spec ``optimizer.sobol`` mapping. ``None`` or empty yields
+                all defaults.
+
+        Returns:
+            The parsed SobolConfig.
+
+        Raises:
+            ValueError: If ``d`` is not a mapping, has unknown keys, or has
+                an invalid value.
+        """
         if not d:
             return cls()
         if not isinstance(d, dict):
@@ -536,6 +604,11 @@ class SobolConfig:
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {"scramble": self.scramble, "seed": self.seed}
 
 
@@ -574,6 +647,11 @@ class OptimizerConfig:
         )
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "acquisition": self.acquisition.to_dict(),
             "model": self.model.to_dict(),
@@ -591,7 +669,7 @@ class DiagnosticsConfig:
     diagnostics ON, at most 500 retained tick records, downsampling older records
     by a factor of 2 when the cap is exceeded.
 
-    Fields:
+    Attributes:
         enabled: When True (default), the orchestrator captures a diagnostics
             record on each BO tick (and lightweight "no model" records during the
             Sobol/init phase) and the runner persists them to
@@ -643,6 +721,11 @@ class DiagnosticsConfig:
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-friendly dict accepted by :meth:`from_dict`.
+
+        Returns:
+            Mapping of field names to values.
+        """
         return {
             "enabled": self.enabled,
             "max_ticks_retained": self.max_ticks_retained,
@@ -1336,6 +1419,9 @@ class AsyncSimOptAgent:
             optimizer_config: Optional :class:`OptimizerConfig` with
                 BoTorch/GPyTorch/Sobol tunables. When ``None``, all defaults are
                 used, reproducing the previously-hardcoded behavior exactly.
+            diagnostics_config: Optional :class:`DiagnosticsConfig` controlling
+                BO health-diagnostics persistence. When ``None``, defaults are
+                used (diagnostics enabled).
 
         Returns:
             Unique run_id for the new optimization run.
