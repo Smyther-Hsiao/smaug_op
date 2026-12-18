@@ -219,9 +219,7 @@ def generate_sbatch_script(
 
     # Run the optimizer
     python_executable = submit_config.get("python_executable", sys.executable)
-    sbatch_lines.append(
-        f"{python_executable} -m smaug.orchestrator.optimize_runner \\"
-    )
+    sbatch_lines.append(f"{python_executable} -m smaug.orchestrator.optimize_runner \\")
 
     if resume:
         # Top-level dispatch flag: routes the compute-node process to

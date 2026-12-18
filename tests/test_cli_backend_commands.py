@@ -34,6 +34,7 @@ def mock_postprocess_tool(PATH_TO_OUTPUT: str, SIM_OUTPUT_FILE: str) -> str:
     """Mock postprocess tool."""
     return "42.0"
 
+
 # NOTE: `cmd_resume_backend` is not tested here.
 
 
@@ -61,6 +62,7 @@ def test_submit_backend_missing_sbatch() -> None:
     """Test submit-backend when sbatch is not available."""
     # Mock the tool imports
     with patch("smaug.toolpack._import_ref") as mock_import:
+
         def import_side_effect(ref: str) -> None:
             if "setup" in ref:
                 return mock_setup_tool
@@ -129,6 +131,7 @@ def test_submit_backend_creates_files() -> None:
     """Test that submit-backend creates expected files."""
     # Mock the tool imports
     with patch("smaug.toolpack._import_ref") as mock_import:
+
         def import_side_effect(ref: str) -> None:
             if "setup" in ref:
                 return mock_setup_tool
@@ -206,14 +209,10 @@ time: "01:00:00"
             # Find the created run directory. The layout is
             # {workspace}/{run_prefix}_{setup_tool_name}/{run_id}, so the run
             # directory is nested one level below the prefix directory.
-            prefix_dirs = [
-                d for d in os.listdir(workspace) if d.startswith("test_opt_")
-            ]
+            prefix_dirs = [d for d in os.listdir(workspace) if d.startswith("test_opt_")]
             assert len(prefix_dirs) == 1
             prefix_dir = os.path.join(workspace, prefix_dirs[0])
-            run_ids = [
-                d for d in os.listdir(prefix_dir) if d.startswith("opt-")
-            ]
+            run_ids = [d for d in os.listdir(prefix_dir) if d.startswith("opt-")]
             assert len(run_ids) == 1
             run_dir = os.path.join(prefix_dir, run_ids[0])
 

@@ -108,7 +108,9 @@ def _make_run(opt: AsyncSimOptAgent, *, max_concurrent_jobs: int) -> Optimizatio
     run.in_flight = {}
     run.trials_by_job_id = {}
     run.owning_agent = opt._subagent
-    run.codec = _SpaceCodec.from_space_json('{"a": {"type": "real", "low": 0.0, "high": 1.0}}')
+    run.codec = _SpaceCodec.from_space_json(
+        '{"a": {"type": "real", "low": 0.0, "high": 1.0}}'
+    )
     run.goal = "max"
     run.run_prefix = "opt"
     run.setup_tool_name = _setup_slow.name
@@ -269,7 +271,7 @@ def test_completion_matches_trial_by_job_id_not_position():
         # attach the completing job's metric to the wrong record's params.
         specs = [
             # (trial_id, job_id, params, is_the_one_completing)
-            (2, "j2", {"a": 0.9}, True),   # this job completes with best metric
+            (2, "j2", {"a": 0.9}, True),  # this job completes with best metric
             (0, "j0", {"a": 0.1}, False),
             (1, "j1", {"a": 0.5}, False),
         ]
@@ -321,4 +323,3 @@ def test_completion_matches_trial_by_job_id_not_position():
         assert run.trials[2].trial_id == 1
         assert run.trials[2].status == "RUNNING"
         assert run.trials[2].metric is None
-

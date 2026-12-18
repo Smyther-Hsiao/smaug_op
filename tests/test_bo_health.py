@@ -51,8 +51,7 @@ def _reference(dim=2):
     return {
         "expected_uniform_distance": expected_unit_cube_distance(dim),
         "gp_min_samples": max(3, dim + 1),
-        "botorch_default_lengthscale_median": math.exp(math.sqrt(2.0))
-        * math.sqrt(dim),
+        "botorch_default_lengthscale_median": math.exp(math.sqrt(2.0)) * math.sqrt(dim),
     }
 
 
@@ -117,8 +116,13 @@ def _envelope(ticks, dim=2, goal="max"):
 
 
 def _run_spec(optimizer=None):
-    rs = {"goal": "max", "space": {"a": {"type": "real", "low": 0.0, "high": 1.0},
-                                   "b": {"type": "real", "low": 0.0, "high": 1.0}}}
+    rs = {
+        "goal": "max",
+        "space": {
+            "a": {"type": "real", "low": 0.0, "high": 1.0},
+            "b": {"type": "real", "low": 0.0, "high": 1.0},
+        },
+    }
     if optimizer is not None:
         rs["optimizer"] = optimizer
     return rs
@@ -240,9 +244,7 @@ def test_diagnostic_d_conditioning_retries_recommend_jitter(tmp_path):
 
 
 def test_diagnostic_d_fit_failure_is_critical(tmp_path):
-    diag = _envelope(
-        [_bo_tick(fit_ok=False, warning="lengthscale read failed: boom")]
-    )
+    diag = _envelope([_bo_tick(fit_ok=False, warning="lengthscale read failed: boom")])
     d = _write_run(
         tmp_path,
         bo_diag=diag,
@@ -266,10 +268,18 @@ def test_diagnostic_c_premature_collapse(tmp_path):
     diag = _envelope(ticks)
     registry = {
         "completed_jobs": {
-            "j1": {"status": "COMPLETED", "metric_value": 1.0, "submit_time": 1.0,
-                   "params": {"a": 0.1, "b": 0.1}},
-            "j2": {"status": "COMPLETED", "metric_value": 1.0, "submit_time": 2.0,
-                   "params": {"a": 0.11, "b": 0.1}},
+            "j1": {
+                "status": "COMPLETED",
+                "metric_value": 1.0,
+                "submit_time": 1.0,
+                "params": {"a": 0.1, "b": 0.1},
+            },
+            "j2": {
+                "status": "COMPLETED",
+                "metric_value": 1.0,
+                "submit_time": 2.0,
+                "params": {"a": 0.11, "b": 0.1},
+            },
         }
     }
     d = _write_run(
@@ -287,16 +297,22 @@ def test_diagnostic_c_premature_collapse(tmp_path):
 
 def test_diagnostic_f_failure_region(tmp_path):
     # Proposals cluster near the failed corner (0.9, 0.9).
-    ticks = [
-        _bo_tick(tick_index=i, proposed=(0.88, 0.88)) for i in range(1, 6)
-    ]
+    ticks = [_bo_tick(tick_index=i, proposed=(0.88, 0.88)) for i in range(1, 6)]
     diag = _envelope(ticks)
     registry = {
         "completed_jobs": {
-            "s1": {"status": "COMPLETED", "metric_value": 1.0, "submit_time": 1.0,
-                   "params": {"a": 0.1, "b": 0.1}},
-            "f1": {"status": "FAILED", "metric_value": None, "submit_time": 2.0,
-                   "params": {"a": 0.9, "b": 0.9}},
+            "s1": {
+                "status": "COMPLETED",
+                "metric_value": 1.0,
+                "submit_time": 1.0,
+                "params": {"a": 0.1, "b": 0.1},
+            },
+            "f1": {
+                "status": "FAILED",
+                "metric_value": None,
+                "submit_time": 2.0,
+                "params": {"a": 0.9, "b": 0.9},
+            },
         }
     }
     d = _write_run(
@@ -368,16 +384,24 @@ def test_recommendations_use_only_exposed_knobs(tmp_path):
 
     # Build a fixture that trips several diagnostics.
     ticks = [
-        _bo_tick(tick_index=1, lengthscales=(5.0, 4.5), cholesky_retries=1,
-                 acq_log=-2.0, mean_pd=0.05),
-        _bo_tick(tick_index=2, lengthscales=(5.0, 4.5), acq_log=-8.0,
-                 mean_pd=0.05),
+        _bo_tick(
+            tick_index=1,
+            lengthscales=(5.0, 4.5),
+            cholesky_retries=1,
+            acq_log=-2.0,
+            mean_pd=0.05,
+        ),
+        _bo_tick(tick_index=2, lengthscales=(5.0, 4.5), acq_log=-8.0, mean_pd=0.05),
     ]
     diag = _envelope(ticks)
     registry = {
         "completed_jobs": {
-            "j1": {"status": "COMPLETED", "metric_value": 1.0, "submit_time": 1.0,
-                   "params": {"a": 0.1, "b": 0.1}},
+            "j1": {
+                "status": "COMPLETED",
+                "metric_value": 1.0,
+                "submit_time": 1.0,
+                "params": {"a": 0.1, "b": 0.1},
+            },
         }
     }
     d = _write_run(
@@ -391,17 +415,18 @@ def test_recommendations_use_only_exposed_knobs(tmp_path):
 
     # Valid knob roots: the optimizer schema fields plus "space".
     acq_fields = {
-        f"optimizer.acquisition.{f.name}"
-        for f in dataclasses.fields(AcquisitionConfig)
+        f"optimizer.acquisition.{f.name}" for f in dataclasses.fields(AcquisitionConfig)
     }
-    model_fields = {
-        f"optimizer.model.{f.name}" for f in dataclasses.fields(ModelConfig)
-    }
+    model_fields = {f"optimizer.model.{f.name}" for f in dataclasses.fields(ModelConfig)}
     # lengthscale_prior sub-knob is exposed as a nested path.
-    allowed = acq_fields | model_fields | {
-        "optimizer.model.lengthscale_prior.median",
-        "space",
-    }
+    allowed = (
+        acq_fields
+        | model_fields
+        | {
+            "optimizer.model.lengthscale_prior.median",
+            "space",
+        }
+    )
     for r in report.recommendations:
         assert r.knob in allowed, f"unexpected knob {r.knob}"
         assert r.operation in ("resume", "resume-backend")
@@ -412,8 +437,15 @@ def test_recommendations_use_only_exposed_knobs(tmp_path):
 # ---------------------------------------------------------------------------
 def test_sobol_only_run_headline(tmp_path):
     diag = _envelope(
-        [{"tick_index": 0, "phase": "sobol", "gp": None, "acquisition": None,
-          "data_geometry": {"y_mean_raw": 1.0, "y_std_raw": 0.0}}]
+        [
+            {
+                "tick_index": 0,
+                "phase": "sobol",
+                "gp": None,
+                "acquisition": None,
+                "data_geometry": {"y_mean_raw": 1.0, "y_std_raw": 0.0},
+            }
+        ]
     )
     d = _write_run(
         tmp_path,

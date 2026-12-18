@@ -213,8 +213,9 @@ def test_signal_handler_handles_all_signals() -> None:
             with open(stop_flag_path) as f:
                 payload = json.load(f)
 
-            assert payload["signal"] == sig_name, \
+            assert payload["signal"] == sig_name, (
                 f"Expected {sig_name}, got {payload['signal']}"
+            )
 
 
 def test_signal_handler_error_handling() -> None:
@@ -442,6 +443,6 @@ if __name__ == "__main__":
     test_multiple_signals_handled_correctly()
     print("Great! test_multiple_signals_handled_correctly passed")
 
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("All graceful shutdown tests passed! Great!")
-    print("="*60)
+    print("=" * 60)

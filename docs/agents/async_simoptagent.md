@@ -76,14 +76,14 @@ space_json = """
 run = opt.start_run(
     setup_tool_name="my_setup",
     space_json=space_json,
-    goal="max",                 # "max" or "min" (min is negated internally)
-    total_evals=40,             # number of SUCCESSFUL evaluations to collect
-    init_batch_size=8,          # initial Sobol batch (>= max(3, d + 1))
-    max_concurrent_jobs=8,      # target in-flight concurrency
+    goal="max",  # "max" or "min" (min is negated internally)
+    total_evals=40,  # number of SUCCESSFUL evaluations to collect
+    init_batch_size=8,  # initial Sobol batch (>= max(3, d + 1))
+    max_concurrent_jobs=8,  # target in-flight concurrency
     run_prefix="async_opt",
     deck_filename="input.in",
     sim_output_file="sim.output",
-    postprocess_tool_name=None,   # default chosen if omitted
+    postprocess_tool_name=None,  # default chosen if omitted
     tick_seconds=15.0,
 )
 ```

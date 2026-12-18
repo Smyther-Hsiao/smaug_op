@@ -23,15 +23,11 @@ def _ensure_decorated(name: str, tool_obj: object) -> None:
     if tool_obj is None:
         return
     if not hasattr(tool_obj, "invoke"):
-        raise TypeError(
-            f"{name} must be a decorated LangChain tool exposing .invoke."
-        )
+        raise TypeError(f"{name} must be a decorated LangChain tool exposing .invoke.")
 
 
 def _ensure_tool_has_required_args(
-    name: str,
-    tool_obj: object,
-    required_args: list[str]
+    name: str, tool_obj: object, required_args: list[str]
 ) -> None:
     """Ensure a tool has the required arguments in its args_schema.
 
@@ -50,7 +46,7 @@ def _ensure_tool_has_required_args(
     if not hasattr(tool_obj, "args_schema") or getattr(tool_obj, "args_schema") is None:
         raise ValueError(
             f"{name} must have an args_schema with {', '.join(required_args)} parameters"
-            )
+        )
 
     # Extract field names from the schema
     try:
@@ -64,7 +60,7 @@ def _ensure_tool_has_required_args(
     if missing_args:
         raise ValueError(
             f"{name} is missing required arguments: {', '.join(missing_args)}"
-            )
+        )
 
 
 def _field_list_from_args_schema(schema: object) -> list[tuple[str, str, bool, object]]:

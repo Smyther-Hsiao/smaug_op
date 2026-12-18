@@ -146,7 +146,9 @@ def test_lengthscale_prior_mixing_friendly_and_raw_errors():
     assert "cannot mix" in str(ei.value)
 
 
-@pytest.mark.parametrize("bad", [{"median": 0}, {"median": -0.1}, {"confidence": 0}, {"scale": -1}])
+@pytest.mark.parametrize(
+    "bad", [{"median": 0}, {"median": -0.1}, {"confidence": 0}, {"scale": -1}]
+)
 def test_lengthscale_prior_rejects_non_positive(bad):
     with pytest.raises(ValueError):
         LengthscalePriorConfig.from_dict(bad)
@@ -217,7 +219,7 @@ def test_merge_run_specs_no_optimizer_override_preserves_base():
 def _train_data(n=6, d=2):
     torch.manual_seed(0)
     X = torch.rand(n, d, dtype=torch.double)
-    y = (X.sum(dim=-1, keepdim=True) + 0.01 * torch.randn(n, 1, dtype=torch.double))
+    y = X.sum(dim=-1, keepdim=True) + 0.01 * torch.randn(n, 1, dtype=torch.double)
     # standardize like _build_train_data does
     y = (y - y.mean()) / (y.std() + 1e-9)
     return X, y
@@ -240,9 +242,7 @@ def test_fit_model_default_attaches_no_lengthscale_prior_override():
 def test_fit_model_applies_configured_lengthscale_prior():
     opt = _bare_opt_agent()
     X, y = _train_data(d=2)
-    mc = ModelConfig(
-        lengthscale_prior=LengthscalePriorConfig(loc=0.5, scale=0.75)
-    )
+    mc = ModelConfig(lengthscale_prior=LengthscalePriorConfig(loc=0.5, scale=0.75))
     model = opt._fit_model(mc, X, y)
     prior = model.covar_module.lengthscale_prior
     assert float(prior.loc) == pytest.approx(0.5)

@@ -61,6 +61,7 @@ def test_is_failure_and_is_terminal_helpers():
 def _setup_ok(PATH_TO_DECK: str, DECK_FILE: str) -> str:
     """Fake setup tool that writes a deck path."""
     import os
+
     path = os.path.join(PATH_TO_DECK, DECK_FILE)
     return path
 
@@ -93,9 +94,7 @@ def test_terminal_failure_status_stops_monitoring():
     check_job_status returns it unchanged without re-querying the tool."""
     with tempfile.TemporaryDirectory() as tmp:
         agent = _agent(tmp, job_status_tool=_status_running)
-        agent._active_jobs["7"] = JobInfo(
-            job_id="7", status=JobStatus.SIMULATION_FAIL
-        )
+        agent._active_jobs["7"] = JobInfo(job_id="7", status=JobStatus.SIMULATION_FAIL)
         status = asyncio.run(agent.check_job_status("7"))
         assert status == JobStatus.SIMULATION_FAIL
 
@@ -114,9 +113,7 @@ def _submit_raises(PATH_TO_DECK: str, DECK_FILE: str) -> str:
 
 def test_setup_failure_records_setup_fail():
     with tempfile.TemporaryDirectory() as tmp:
-        agent = _agent(
-            tmp, setup_tool=_setup_raises, job_status_tool=_status_running
-        )
+        agent = _agent(tmp, setup_tool=_setup_raises, job_status_tool=_status_running)
         with pytest.raises(RuntimeError) as excinfo:
             asyncio.run(agent.submit_job(setup_tool_name="_setup_raises", params={}))
         # The specific failure status is attached to the raised exception so
@@ -307,7 +304,10 @@ def _opt_run_with_trial(subagent, ji_status):
     from smaug.agents.async_simoptagent import OptimizationRun
 
     tr = TrialRecord(
-        trial_id=0, params={"a": 1.0}, x_normalized=[0.5], job_id="500",
+        trial_id=0,
+        params={"a": 1.0},
+        x_normalized=[0.5],
+        job_id="500",
         status="RUNNING",
     )
     run = OptimizationRun.__new__(OptimizationRun)
@@ -335,6 +335,7 @@ def test_collect_completions_propagates_failure_string(ji_status, expected):
     subagent = _FakeSubagent(ji)
     opt = AsyncSimOptAgent.__new__(AsyncSimOptAgent)
     import logging
+
     opt.logger = logging.getLogger("test")
     run, tr = _opt_run_with_trial(subagent, ji_status)
     asyncio.run(opt._collect_completions(run))
@@ -358,7 +359,8 @@ class _SubagentRaisesSetup:
 
     async def submit_job(self, **kwargs):
         self._ji["setup_failed_1"] = JobInfo(
-            job_id="setup_failed_1", status=JobStatus.SETUP_FAIL,
+            job_id="setup_failed_1",
+            status=JobStatus.SETUP_FAIL,
             params=kwargs.get("params", {}),
             error_message="Setup failed: boom",
         )

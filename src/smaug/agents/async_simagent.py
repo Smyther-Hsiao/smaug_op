@@ -31,6 +31,7 @@ import math
 import logging
 import shutil
 import subprocess
+
 # Using modern type hints (Python 3.10+)
 from dataclasses import dataclass, field
 from enum import Enum
@@ -45,16 +46,17 @@ from smaug.agents.utils import (
 
 class JobStatus(Enum):
     """Enum representing possible job statuses."""
-    PENDING = "PENDING"                    # Job is queued but not yet running
-    RUNNING = "RUNNING"                    # Job is currently running
-    COMPLETED = "COMPLETED"                # Job completed successfully
-    FAILED = "FAILED"                      # Generic / unclassified failure
-    SETUP_FAIL = "SETUP_FAIL"              # Setup tool failed
-    SUBMIT_FAIL = "SUBMIT_FAIL"            # Submit tool failed
-    SIMULATION_FAIL = "SIMULATION_FAIL"    # Status tool reported the sim failed
-    METRIC_FAIL = "METRIC_FAIL"            # Postprocess failed / non-finite metric
-    CANCELLED = "CANCELLED"                # Job was cancelled
-    UNKNOWN = "UNKNOWN"                    # Job status could not be determined
+
+    PENDING = "PENDING"  # Job is queued but not yet running
+    RUNNING = "RUNNING"  # Job is currently running
+    COMPLETED = "COMPLETED"  # Job completed successfully
+    FAILED = "FAILED"  # Generic / unclassified failure
+    SETUP_FAIL = "SETUP_FAIL"  # Setup tool failed
+    SUBMIT_FAIL = "SUBMIT_FAIL"  # Submit tool failed
+    SIMULATION_FAIL = "SIMULATION_FAIL"  # Status tool reported the sim failed
+    METRIC_FAIL = "METRIC_FAIL"  # Postprocess failed / non-finite metric
+    CANCELLED = "CANCELLED"  # Job was cancelled
+    UNKNOWN = "UNKNOWN"  # Job status could not be determined
 
     def is_failure(self) -> bool:
         """True if this status represents any kind of failure."""
@@ -67,13 +69,15 @@ class JobStatus(Enum):
 
 # Grouping sets used by terminal-state logic so that every failure kind is
 # treated exactly like the generic FAILED status.
-FAILURE_STATUSES = frozenset({
-    JobStatus.FAILED,
-    JobStatus.SETUP_FAIL,
-    JobStatus.SUBMIT_FAIL,
-    JobStatus.SIMULATION_FAIL,
-    JobStatus.METRIC_FAIL,
-})
+FAILURE_STATUSES = frozenset(
+    {
+        JobStatus.FAILED,
+        JobStatus.SETUP_FAIL,
+        JobStatus.SUBMIT_FAIL,
+        JobStatus.SIMULATION_FAIL,
+        JobStatus.METRIC_FAIL,
+    }
+)
 TERMINAL_STATUSES = frozenset(
     {JobStatus.COMPLETED, JobStatus.CANCELLED} | set(FAILURE_STATUSES)
 )
@@ -82,6 +86,7 @@ TERMINAL_STATUSES = frozenset(
 @dataclass
 class JobInfo:
     """Information about a submitted job."""
+
     job_id: str
     status: JobStatus = JobStatus.PENDING
     setup_tool_name: str = ""
@@ -192,7 +197,8 @@ class AsyncSimAgent:
 
         # Set up job registry path
         self.job_registry_path = job_registry_path or os.path.join(
-            workspace, "job_registry.json")
+            workspace, "job_registry.json"
+        )
         # Track the mtime of the last-loaded registry to make reloads idempotent
         self._registry_mtime: float | None = None
 
@@ -216,9 +222,7 @@ class AsyncSimAgent:
         #   relied on later when wiring calls from the Python API.
         _ensure_decorated("setup_tool", setup_tool)
         _ensure_tool_has_required_args(
-            "setup_tool",
-            setup_tool,
-            ["PATH_TO_DECK", "DECK_FILE"]
+            "setup_tool", setup_tool, ["PATH_TO_DECK", "DECK_FILE"]
         )
         self._setup_tool = setup_tool
         self._setup_name = getattr(
@@ -236,9 +240,7 @@ class AsyncSimAgent:
         self._submit = submit_tool
         _ensure_decorated("submit_tool", self._submit)
         _ensure_tool_has_required_args(
-            "submit_tool",
-            self._submit,
-            ["PATH_TO_DECK", "DECK_FILE"]
+            "submit_tool", self._submit, ["PATH_TO_DECK", "DECK_FILE"]
         )
         self._submit_name = getattr(
             self._submit, "name", getattr(self._submit, "__name__", "submit_tool")
@@ -276,13 +278,13 @@ class AsyncSimAgent:
             _ensure_tool_has_required_args(
                 "postprocess_tool",
                 postprocess_tool,
-                ["PATH_TO_OUTPUT", "SIM_OUTPUT_FILE"]
+                ["PATH_TO_OUTPUT", "SIM_OUTPUT_FILE"],
             )
             self._postprocess_tool = postprocess_tool
             self._postprocess_name = getattr(
                 postprocess_tool,
                 "name",
-                getattr(postprocess_tool, "__name__", "postprocess_tool")
+                getattr(postprocess_tool, "__name__", "postprocess_tool"),
             )
             self._post_registry = {self._postprocess_name: postprocess_tool}
 
@@ -315,7 +317,7 @@ class AsyncSimAgent:
         self.logger = logging.getLogger("AsyncSimAgent")
         handler = logging.StreamHandler()
         formatter = logging.Formatter(
-            '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+            "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
         )
         handler.setFormatter(formatter)
         self.logger.addHandler(handler)
@@ -385,7 +387,8 @@ class AsyncSimAgent:
                 elif isinstance(node, list):  # tolerate legacy list format
                     items = [
                         (str(j.get("job_id", i)), j)
-                        for i, j in enumerate(node) if isinstance(j, dict)
+                        for i, j in enumerate(node)
+                        if isinstance(j, dict)
                     ]
                 else:
                     return jobs
@@ -480,6 +483,7 @@ class AsyncSimAgent:
         persistence.
         """
         try:
+
             def _ji_to_dict(ji: JobInfo) -> dict[str, object]:
                 return {
                     "job_id": ji.job_id,
@@ -562,13 +566,14 @@ class AsyncSimAgent:
             self._registry_lock = asyncio.Lock()
         return self._registry_lock
 
-    async def setup_job(self,
-            setup_tool_name: str,
-            params: dict[str, object],
-            run_dir: str | None = None,
-            deck_filename: str | None = None,
-            setup_args: dict[str, object] | None = None
-            ) -> str:
+    async def setup_job(
+        self,
+        setup_tool_name: str,
+        params: dict[str, object],
+        run_dir: str | None = None,
+        deck_filename: str | None = None,
+        setup_args: dict[str, object] | None = None,
+    ) -> str:
         """Set up a simulation job asynchronously.
 
         Note: Programmatic API only. Not invocable by a prompt-based LLM
@@ -599,9 +604,9 @@ class AsyncSimAgent:
             abs_run_dir = os.path.abspath(os.path.join(workspace_abs, run_dir))
         else:
             # Verify absolute path is within workspace
-            if not os.path.commonpath(
-                [workspace_abs, run_dir]
-                ).startswith(workspace_abs):
+            if not os.path.commonpath([workspace_abs, run_dir]).startswith(
+                workspace_abs
+            ):
                 raise ValueError(
                     f"Run directory '{run_dir}' must be within "
                     f"workspace '{workspace_abs}'"
@@ -636,19 +641,20 @@ class AsyncSimAgent:
         self.logger.info(f"Set up job in {abs_run_dir} with {deck_filename}")
         return deck_path
 
-    async def submit_job(self,
-            setup_tool_name: str,
-            params: dict[str, object],
-            *,
-            run_dir: str | None = None,
-            deck_filename: str | None = None,
-            sim_output_file: str = "sim.output",
-            postprocess_tool_name: str | None = None,
-            setup_args: dict[str, object] | None = None,
-            submit_args: dict[str, object] | None = None,
-            check_status_args: dict[str, object] | None = None,
-            post_args: dict[str, object] | None = None,
-        ) -> str:
+    async def submit_job(
+        self,
+        setup_tool_name: str,
+        params: dict[str, object],
+        *,
+        run_dir: str | None = None,
+        deck_filename: str | None = None,
+        sim_output_file: str = "sim.output",
+        postprocess_tool_name: str | None = None,
+        setup_args: dict[str, object] | None = None,
+        submit_args: dict[str, object] | None = None,
+        check_status_args: dict[str, object] | None = None,
+        post_args: dict[str, object] | None = None,
+    ) -> str:
         """Set up and submit a job asynchronously.
 
         Note: Programmatic API only. Not invocable by a prompt-based LLM
@@ -682,9 +688,9 @@ class AsyncSimAgent:
         if not os.path.isabs(run_dir):
             abs_run_dir = os.path.abspath(os.path.join(workspace_abs, run_dir))
         else:
-            if not os.path.commonpath(
-                [workspace_abs, run_dir]
-                ).startswith(workspace_abs):
+            if not os.path.commonpath([workspace_abs, run_dir]).startswith(
+                workspace_abs
+            ):
                 raise ValueError(
                     f"Run directory '{run_dir}' must be within "
                     f"workspace '{workspace_abs}'"
@@ -697,7 +703,7 @@ class AsyncSimAgent:
 
         # Generate a synthetic job_id for setup/submit failures
         # Use timestamp + counter to ensure uniqueness
-        synthetic_job_id = f"setup_failed_{int(time.time()*1000)}"
+        synthetic_job_id = f"setup_failed_{int(time.time() * 1000)}"
 
         try:
             # First set up the job
@@ -706,7 +712,7 @@ class AsyncSimAgent:
                 params=params,
                 run_dir=run_dir,
                 deck_filename=deck_filename,
-                setup_args=setup_args
+                setup_args=setup_args,
             )
 
             # Get the absolute run directory and deck filename
@@ -730,7 +736,7 @@ class AsyncSimAgent:
                 params=params,
                 postprocess_tool_name=postprocess_tool_name,
                 error_message=f"Setup failed: {str(setup_error)}",
-                end_time=time.time()
+                end_time=time.time(),
             )
 
             # Add directly to completed jobs (it's already terminal)
@@ -790,7 +796,7 @@ class AsyncSimAgent:
                 params=params,
                 postprocess_tool_name=postprocess_tool_name,
                 error_message=f"Submit failed: {str(submit_error)}",
-                end_time=time.time()
+                end_time=time.time(),
             )
 
             self._completed_jobs[synthetic_job_id] = job_info
@@ -816,7 +822,7 @@ class AsyncSimAgent:
             deck_filename=deck_filename,
             sim_output_file=sim_output_file,
             params=params,
-            postprocess_tool_name=postprocess_tool_name
+            postprocess_tool_name=postprocess_tool_name,
         )
 
         # Add to active jobs, persist the registry, and (idempotently) start the
@@ -836,17 +842,17 @@ class AsyncSimAgent:
                 await self.start_job_monitor(
                     check_status_args,
                     post_args,
-                    )
+                )
 
         self.logger.info(f"Submitted job {job_id_str} in {abs_run_dir}")
 
         return job_id_str
 
     async def check_job_status(
-            self,
-            job_id: str,
-            check_status_args: dict[str, object] | None = None,
-            ) -> JobStatus:
+        self,
+        job_id: str,
+        check_status_args: dict[str, object] | None = None,
+    ) -> JobStatus:
         """Check the status of a job asynchronously.
 
         Note: Programmatic API only. Not invocable by a prompt-based LLM
@@ -917,10 +923,10 @@ class AsyncSimAgent:
             return job_info.status
 
     async def postprocess_job(
-            self,
-            job_id: str,
-            post_args: dict[str, object] | None = None,
-            ) -> dict[str, object]:
+        self,
+        job_id: str,
+        post_args: dict[str, object] | None = None,
+    ) -> dict[str, object]:
         """Post-process a completed job.
 
         Note: Programmatic API only. Not invocable by a prompt-based LLM
@@ -953,8 +959,10 @@ class AsyncSimAgent:
         if self._postprocess_tool is None:
             return {"error": "No post-processing tool available"}
 
-        if (job_info.postprocess_tool_name
-                and job_info.postprocess_tool_name != self._postprocess_name):
+        if (
+            job_info.postprocess_tool_name
+            and job_info.postprocess_tool_name != self._postprocess_name
+        ):
             raise ValueError(
                 f"Unknown postprocess tool: {job_info.postprocess_tool_name}"
             )
@@ -988,8 +996,7 @@ class AsyncSimAgent:
         # Always invoke the tool, even when it declares no args_schema.
         result = postprocess_tool.invoke(kwargs)
         if not isinstance(result, dict) or (
-            "metric" not in result
-            or not isinstance(result["metric"], (int, float))
+            "metric" not in result or not isinstance(result["metric"], (int, float))
         ):
             raise ValueError("Postprocess returned no numeric 'metric'")
 
@@ -1013,9 +1020,9 @@ class AsyncSimAgent:
         return result
 
     async def start_job_monitor(
-            self,
-            check_status_args: dict[str, object] | None = None,
-            post_args: dict[str, object] | None = None,
+        self,
+        check_status_args: dict[str, object] | None = None,
+        post_args: dict[str, object] | None = None,
     ) -> None:
         """Start the background job monitoring task.
 
@@ -1025,7 +1032,7 @@ class AsyncSimAgent:
         if self._job_monitor_task is None or self._job_monitor_task.done():
             self._job_monitor_task = asyncio.create_task(
                 self._monitor_jobs(check_status_args, post_args)
-                )
+            )
             self.logger.info("Job monitor started")
 
     async def stop_job_monitor(self) -> None:
@@ -1044,9 +1051,9 @@ class AsyncSimAgent:
             self.logger.info("Job monitor stopped")
 
     async def _monitor_jobs(
-            self,
-            check_status_args: dict[str, object] | None = None,
-            post_args: dict[str, object] | None = None,
+        self,
+        check_status_args: dict[str, object] | None = None,
+        post_args: dict[str, object] | None = None,
     ) -> None:
         """Background task to monitor job status and process completed jobs.
 
@@ -1069,14 +1076,15 @@ class AsyncSimAgent:
                         #   postprocess tool was provided.
                         # - Runs in-band inside the monitor loop; keep tools fast.
                         # - Any metric extracted is recorded on JobInfo.metric_value.
-                        if (status == JobStatus.COMPLETED
+                        if (
+                            status == JobStatus.COMPLETED
                             and job_info.postprocess_tool_name
                         ):
                             try:
                                 result = await self.postprocess_job(
                                     job_id,
                                     post_args=post_args,
-                                    )
+                                )
                                 job_info.metric_value = float(result["metric"])
                             except Exception as e:
                                 # Postprocess failed, returned no usable metric,
@@ -1119,12 +1127,14 @@ class AsyncSimAgent:
             self.logger.error(f"Error in job monitor: {e}")
             raise
 
-    async def submit_batch_jobs(self,
-                               setup_tool_name: str,
-                               param_list: list[dict[str, object]],
-                               *,
-                               run_dir_prefix: str = "batch_run",
-                               postprocess_tool_name: str | None = None) -> list[str]:
+    async def submit_batch_jobs(
+        self,
+        setup_tool_name: str,
+        param_list: list[dict[str, object]],
+        *,
+        run_dir_prefix: str = "batch_run",
+        postprocess_tool_name: str | None = None,
+    ) -> list[str]:
         """Submit a batch of jobs with different parameters.
 
         Note: Programmatic API only. Not invocable by a prompt-based LLM
@@ -1151,7 +1161,7 @@ class AsyncSimAgent:
                     setup_tool_name=setup_tool_name,
                     params=params,
                     run_dir=run_dir,
-                    postprocess_tool_name=postprocess_tool_name
+                    postprocess_tool_name=postprocess_tool_name,
                 )
                 job_ids.append(job_id)
 
@@ -1170,10 +1180,8 @@ class AsyncSimAgent:
         return job_ids
 
     async def wait_for_jobs(
-            self,
-            job_ids: list[str],
-            timeout: float | None = None
-        ) -> dict[str, JobStatus]:
+        self, job_ids: list[str], timeout: float | None = None
+    ) -> dict[str, JobStatus]:
         """Wait for a list of jobs to complete.
 
         Note: Programmatic API only. Not invocable by a prompt-based LLM
@@ -1212,7 +1220,7 @@ class AsyncSimAgent:
                 if job_info.status not in [
                     JobStatus.COMPLETED,
                     JobStatus.FAILED,
-                    JobStatus.CANCELLED
+                    JobStatus.CANCELLED,
                 ]:
                     all_complete = False
 

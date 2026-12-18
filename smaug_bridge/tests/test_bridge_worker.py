@@ -102,7 +102,7 @@ def _request(
     # Stdout must hold exactly the one marked response line and nothing else.
     assert len(lines) == 1, proc.stdout
     assert lines[0].startswith(RESPONSE_MARKER)
-    return json.loads(lines[0][len(RESPONSE_MARKER):]), proc
+    return json.loads(lines[0][len(RESPONSE_MARKER) :]), proc
 
 
 def test_call_passes_kwargs_and_returns_result(tools_dir: Path) -> None:
@@ -177,7 +177,7 @@ def test_bad_json_and_empty_stdin(tools_dir: Path) -> None:
     for stdin in ["{not json", ""]:
         proc = _run(tools_dir, stdin=stdin)
         assert proc.stdout.startswith(RESPONSE_MARKER)
-        resp = json.loads(proc.stdout[len(RESPONSE_MARKER):])
+        resp = json.loads(proc.stdout[len(RESPONSE_MARKER) :])
         assert resp["ok"] is False
         assert proc.returncode == 1
 

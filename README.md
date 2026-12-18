@@ -131,10 +131,7 @@ from smaug.agents.async_simoptagent import AsyncSimOptAgent
 # Load tools and create agents
 tp = load_toolpack("my_tools.yaml")
 sim_agent = tp.create_async_simagent()
-opt_agent = AsyncSimOptAgent(
-    workspace="./optimization",
-    sim_agent=sim_agent
-)
+opt_agent = AsyncSimOptAgent(workspace="./optimization", sim_agent=sim_agent)
 
 # Start optimization
 run_id = opt_agent.start_run(

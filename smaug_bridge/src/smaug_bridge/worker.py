@@ -3,8 +3,7 @@
 Request mode (how SMAUG uses it): ``python -m smaug_bridge`` with no arguments
 reads a single JSON object from stdin::
 
-    {"protocol_version": 1, "method": "call",
-     "target": "my_pkg.mod:fn", "kwargs": {...}}
+    {"protocol_version": 1, "method": "call", "target": "my_pkg.mod:fn", "kwargs": {...}}
 
 and writes a single response line, prefixed with
 :data:`smaug_bridge.RESPONSE_MARKER`, to stdout::
@@ -153,9 +152,7 @@ def handle_request(request: object) -> dict[str, object]:
 
     if method == "check":
         targets = request.get("targets")
-        if not isinstance(targets, list) or not all(
-            isinstance(t, str) for t in targets
-        ):
+        if not isinstance(targets, list) or not all(isinstance(t, str) for t in targets):
             raise ValueError("'check' requires 'targets': a list of strings")
         return {
             "ok": True,

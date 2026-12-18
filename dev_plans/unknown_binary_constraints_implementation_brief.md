@@ -413,11 +413,9 @@ class LogFeasibilityWeightedAcquisition(AcquisitionFunction):
         constraint_models: Sequence[BinaryConstraintModel],
         probability_floor: float = 1e-9,
         probability_exponents: Sequence[float] | None = None,
-    ) -> None:
-        ...
+    ) -> None: ...
 
-    def forward(self, X: Tensor) -> Tensor:
-        ...
+    def forward(self, X: Tensor) -> Tensor: ...
 ```
 
 ### Log-domain behavior

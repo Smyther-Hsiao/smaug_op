@@ -19,14 +19,14 @@ def test_prepare_run_directory_creates_structure() -> None:
         toolpack_raw = {
             "version": 1,
             "workspace": workspace,
-            "tools": {"setup": "test.tool:setup"}
+            "tools": {"setup": "test.tool:setup"},
         }
 
         run_spec = {
             "setup_tool_name": "setup",
             "space": {"x": [0.0, 1.0]},
             "goal": "max",
-            "total_evals": 10
+            "total_evals": 10,
         }
 
         # Call prepare_run_directory
@@ -43,11 +43,13 @@ def test_prepare_run_directory_creates_structure() -> None:
         assert os.path.isdir(run_dir), f"Run directory is not a directory: {run_dir}"
 
         # Verify directory layout: {run_prefix}_{setup_tool_name}/{run_id}
-        assert os.path.basename(run_dir) == run_id, \
+        assert os.path.basename(run_dir) == run_id, (
             f"Run directory basename should be run_id: {run_dir}"
+        )
         parent_name = os.path.basename(os.path.dirname(run_dir))
-        assert parent_name == f"{run_prefix}_setup", \
+        assert parent_name == f"{run_prefix}_setup", (
             f"Parent directory name mismatch: {parent_name}"
+        )
         assert run_id.startswith("opt-"), f"Unexpected run_id format: {run_id}"
 
         # Verify toolpack.resolved.json exists and has correct content
@@ -128,8 +130,9 @@ def test_prepare_run_directory_nested_workspace() -> None:
         )
 
         # Verify directory is in correct location
-        assert run_dir.startswith(workspace), \
+        assert run_dir.startswith(workspace), (
             f"Run directory not in workspace: {run_dir}"
+        )
         assert os.path.exists(run_dir), f"Run directory not created: {run_dir}"
 
 

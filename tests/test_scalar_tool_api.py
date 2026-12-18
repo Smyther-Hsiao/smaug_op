@@ -101,9 +101,7 @@ def test_toolpack_scalar_postprocess_loads() -> None:
         _write_toolpack(
             tp_path,
             tmp,
-            postprocess=(
-                "  postprocess: smaug.tools.toy.branin:branin_metric"
-            ),
+            postprocess=("  postprocess: smaug.tools.toy.branin:branin_metric"),
         )
         tp = load_toolpack(tp_path)
 
@@ -148,10 +146,7 @@ def test_toolpack_rejects_list_postprocess() -> None:
         _write_toolpack(
             tp_path,
             tmp,
-            postprocess=(
-                "  postprocess:\n"
-                "    - smaug.tools.toy.branin:branin_metric"
-            ),
+            postprocess=("  postprocess:\n    - smaug.tools.toy.branin:branin_metric"),
         )
         with pytest.raises(ValueError, match="single tool reference"):
             load_toolpack(tp_path)
