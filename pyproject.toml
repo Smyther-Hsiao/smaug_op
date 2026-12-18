@@ -34,6 +34,10 @@ dependencies = [
     "torch>=2.9.1",
 ]
 
+[project.optional-dependencies]
+test = ["pytest-cov", "coverage"]
+docs = ["sphinx", "sphinx-rtd-theme", "myst-parser"]
+
 [project.scripts]
 smaug = "smaug.cli:main"
 
@@ -62,6 +66,16 @@ select = [
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+# Allow exclusion of specific lines in coverage report
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+exclude_lines = [
+  "pragma: no cover",
+  "if __name__ == .__main__.:",
+]
 
 [tool.uv]
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

@@ -1,0 +1,60 @@
+name: Build, test, lint
+
+on:
+  push:
+    branches:
+    - main
+  pull_request:
+    branches:
+    - main
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python 3.13
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+
+    # Install CPU-only torch first so the package install below does not pull
+    # the multi-GB CUDA wheels from PyPI; CI never uses a GPU.
+    - name: Install CPU torch
+      run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+    # Editable install keeps coverage paths under src/smaug/, which lets
+    # Coveralls map the lcov report back onto repository files.
+    - name: Install SMAUG
+      run: pip install -e ".[test]"
+
+    # -Werror is intentionally omitted (unlike Yoke): third-party torch
+    # deprecation warnings and unclosed-file ResourceWarnings in the tests
+    # would currently fail the run.
+    - name: Test with pytest
+      run: |
+        pytest -v --cov-config=pyproject.toml \
+          --cov-report=lcov:./coverage/lcov.info --cov=smaug
+
+    - name: Upload coverage to Coveralls
+      uses: coverallsapp/github-action@v2
+      with:
+        file: ./coverage/lcov.info
+
+    # Whole-repo lint is informational until existing ruff debt is cleaned up.
+    - name: Lint SMAUG
+      run: |
+        ruff check
+        ruff check --preview
+        ruff format --check --diff
+      continue-on-error: true
+
+    # Paths that already pass `ruff check`; blocking so they stay clean. Add
+    # paths here (and format/preview checks) as more of the repo is cleaned.
+    - name: Lint clean paths
+      run: |
+        ruff check src/smaug/cli.py src/smaug/toolpack.py src/smaug/orchestrator \
+          smaug_bridge deploy_bridge.py
+      continue-on-error: false
