@@ -374,6 +374,57 @@ approval), both stop-then-resume regression tests passed in 7.8 s.
 - Add a unit test: a monitor task created on one loop (`asyncio.run`) does not
   stop `start_job_monitor` from starting a new one on another loop.
 
+## Bug 6 (found 2026-12-19 from the PR #4 CI failure): a stop can miss a just-submitted job
+
+**Symptom.** CI run `50432807490` (PR #4, commit `c29f7ef`) failed
+`test_resume_after_walltime_stop_resubmits_cancelled_trials` with "the
+walltime stop should have cancelled in-flight jobs". In that run SIGUSR1
+arrived just as job 6458 was launched. No cancel was logged, the job kept
+running, and it finished during the resumed run. Under CPU load the test
+failed 1 time in 15 locally.
+
+**Reproduced deterministically** (a throwaway script outside the repo), by
+widening the window below to 0.3 s and raising SIGUSR1 inside it. Result:
+`cancelling_simulation_jobs` and `simulation_jobs_cancelled` were logged, but
+the job ended `PENDING`, never cancelled, and its process outlived the
+orchestrator.
+
+**Root cause.**
+- `_submit_one` (`async_simoptagent.py`) first calls `submit_job`, which
+  launches the job and records it as active in the registry. Only then does
+  it create the `TrialRecord` and call `run.register_trial(tr)`.
+- `cancel_all_jobs` (`async_simoptagent.py:1557-1587`) only walks
+  `run.trials` with status `PENDING`/`RUNNING`.
+- A stop that lands between the two steps (handled on the main thread, while
+  submission runs on the orchestration thread) therefore cannot see the job.
+- Per-trial exceptions in `cancel_all_jobs` are also swallowed without a log
+  (`except Exception: pass`).
+
+**Impact.**
+- **Production:** the window is short (two synchronous steps on the
+  orchestration thread), but a walltime or user stop with `cancel_jobs` can
+  leave one job running on the cluster after the orchestrator exits.
+- **Tests:** the regression test's trigger ("the registry shows active jobs")
+  fires right after `submit_job`, so it aims straight at this window. That is
+  why it fails intermittently.
+
+**Proposed fixes.** These need approval.
+
+1. **Product.** After walking `run.trials`, `cancel_all_jobs` also cancels any
+   job still active in `run.owning_agent`'s registry, with the same reason, so
+   a job whose trial isn't registered yet is not missed. `cancel_job` already
+   returns early for jobs that are already finished. The swallowed exception
+   gets a warning log.
+   - Confirmed: resume rebuilds trials from the registry (`resume_run`
+     walks `completed_jobs` and `active_jobs`), so the cancelled job becomes a
+     `CANCELLED` (walltime) trial and is resubmitted. The new test checks this
+     end to end.
+2. **Test.** Trigger the stop only once `status.json` reports `in_flight > 0`.
+   `in_flight` is counted from `run.in_flight`, which is set after
+   `register_trial`. The test then checks the scenario it is meant to check:
+   a walltime stop with registered in-flight trials. A separate deterministic
+   test (patching `register_trial`, as in the reproduction) covers Bug 6.
+
 ## Steps (in order)
 
 1. Bug 1: source fix, the reworked xfail test and the new tests.
@@ -412,6 +463,7 @@ SLURM submission is not tested.
 | 3a missing `setup_tool_name` | Fixed at all 3 sites | Absent, null, empty and blank cases for `main`, `resume_main` and `submit-backend`. 9 of 12 fail on the old code; "empty" was already caught. |
 | 3d log handlers | Fixed (marker-attribute guard) | One handler after 3 agents, and a record printed once (this one fails on the old code). Handlers the application adds are left alone. |
 | 3b, 3c, 4 stop flag | Fixed ("consume when handled": `stop.flag.handled`, single read and cancel, stop details kept in `status.json`) | Stop-flag tests updated, plus a user-stop-then-resume regression test (passes). The walltime-resume test is skipped until Bug 5 is fixed. |
+| 6 stop misses a just-submitted job | Fixed (`cancel_all_jobs` also cancels active registry jobs without a trial, over a snapshot of `run.trials`, and logs failures) | A deterministic test (stop between submit and register) fails on the old code. The walltime-resume trigger now waits for `in_flight > 0`. Under full CPU load: 15/15. |
 | 5 walltime resume hangs | Fixed (`start_job_monitor` replaces a monitor task from another event loop) | Unit test for a task pending on another loop (fails on the old code), and the un-skipped walltime-resume test passes 10/10 |
 
 Not changed: `agents/skills/shared/reference/examples.md:115` has the same

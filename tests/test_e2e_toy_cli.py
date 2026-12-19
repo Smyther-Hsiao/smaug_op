@@ -10,6 +10,7 @@ run artifacts (``status.json``, ``job_registry.json``, ``bo_diagnostics.json``,
 import csv
 import json
 import signal
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import pytest
 from conftest import GP_JITTER_FILTER, ToyConfigs, find_run_dirs, write_yaml
 
 from smaug import cli
+from smaug.agents import async_simoptagent as so
 from smaug.orchestrator import optimize_runner
 
 pytestmark = pytest.mark.filterwarnings(GP_JITTER_FILTER)
@@ -242,11 +244,16 @@ def test_resume_extends_budget_in_same_run(toy_configs: ToyConfigs) -> None:
 
 
 class _StopOnFirstBusyTick:
-    """``time`` stand-in that requests a stop once simulations are in flight.
+    """``time`` stand-in that requests a stop once trials are in flight.
 
     The runner's status loop calls ``time.sleep`` between ticks. The first time
-    it does so while the job registry shows active jobs, this calls ``stop`` (a
-    user ``smaug stop`` or a raised signal), then sleeps normally.
+    it does so while ``status.json`` reports in-flight trials, this calls
+    ``stop`` (a user ``smaug stop`` or a raised signal), then sleeps normally.
+
+    ``in_flight`` counts ``run.in_flight``, which is filled only after a trial is
+    registered. Triggering on the job registry instead (filled as soon as a job
+    is submitted) would race trial registration; that window is covered on its
+    own by ``test_walltime_stop_cancels_job_submitted_before_its_trial``.
     """
 
     def __init__(
@@ -265,15 +272,15 @@ class _StopOnFirstBusyTick:
         self.fired = False
 
     def sleep(self, seconds: float) -> None:
-        """Request the stop on the first tick with active jobs, then sleep.
+        """Request the stop on the first tick with in-flight trials, then sleep.
 
         Args:
             seconds: Seconds to sleep.
         """
         if not self.fired:
             for run_dir in find_run_dirs(self._workspace):
-                registry = run_dir / "job_registry.json"
-                if registry.is_file() and _load(registry).get("active_jobs"):
+                status = run_dir / "status.json"
+                if status.is_file() and _load(status).get("in_flight", 0) > 0:
                     self.fired = True
                     self._stop(run_dir)
         self._real.sleep(seconds)  # type: ignore[attr-defined]
@@ -393,6 +400,55 @@ def test_resume_after_walltime_stop_resubmits_cancelled_trials(
     ]
     for job in cancelled:
         assert job["params"] in completed_params
+
+
+def test_walltime_stop_cancels_job_submitted_before_its_trial(
+    make_configs: Callable[..., ToyConfigs], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stop between job submission and trial registration still cancels the job.
+
+    Regression test: ``_submit_one`` registers the TrialRecord only after
+    ``submit_job`` has launched the job, and ``cancel_all_jobs`` used to walk
+    only ``run.trials``, so a stop landing in between left the job running. The
+    window is widened deterministically by delaying ``register_trial``. The
+    resume must then rebuild that job's trial from the registry and resubmit it.
+    """
+    configs = make_configs(total_evals=3, setup_args={"sleep_seconds": 0.5})
+    original = so.OptimizationRun.register_trial
+    fired: list[str] = []
+
+    def register_late(run: so.OptimizationRun, tr: so.TrialRecord) -> None:
+        """Deliver the walltime signal before the first submitted trial exists."""
+        if tr.job_id is not None and not fired:
+            fired.append(str(tr.job_id))
+            # The signal is handled on the main thread while this (the
+            # orchestration thread) waits, so the stop runs inside the window.
+            signal.raise_signal(signal.SIGUSR1)
+            time.sleep(0.3)
+        original(run, tr)
+
+    monkeypatch.setattr(so.OptimizationRun, "register_trial", register_late)
+    assert configs.submit() == 0
+    monkeypatch.undo()
+    assert fired, "no trial was submitted before the stop"
+
+    run_dir = configs.only_run_dir()
+    registry = _load(run_dir / "job_registry.json")
+    assert registry["active_jobs"] == {}
+    job = registry["completed_jobs"][fired[0]]
+    assert job["status"] == "CANCELLED"
+    assert job["cancel_reason"] == "orchestrator_walltime"
+
+    # Resume rebuilds the trial from the registry and resubmits it.
+    argv = ["resume", "--toolpack", str(configs.toolpack), "--run-dir", str(run_dir)]
+    assert cli.main(argv + ["--status-interval", "0.05"]) == 0
+    status = _load(run_dir / "status.json")
+    assert status["completed"] == status["total_evals"] == 3
+    after = _load(run_dir / "job_registry.json")["completed_jobs"]
+    completed_params = [
+        j["params"] for j in after.values() if j["status"] == "COMPLETED"
+    ]
+    assert job["params"] in completed_params
 
 
 def _events_after_resume(run_dir: Path) -> str:
