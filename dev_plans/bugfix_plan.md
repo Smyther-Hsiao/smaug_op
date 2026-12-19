@@ -259,13 +259,129 @@ and needs a broader decision about logging.
 
 ---
 
+## Bug 4 (found 2026-12-18 while fixing 3b): an old `stop.flag` stops every resume
+
+**Symptom.** Resuming any run that was stopped does nothing. The new run
+logs `run_resumed`, then `run_stop_requested` in the same second, and
+finishes without running a single new trial. This affects a user stop
+(`smaug stop`) and the backend walltime shutdown (SIGUSR1), in both `resume`
+and `resume-backend`.
+
+**Reproduced** with the toy tools (`total_evals: 8`, simulations of 1 s, then a
+resume with `total_evals: 10`):
+
+| How the run stopped | Before resume | After resume | Events after `run_resumed` |
+|---|---|---|---|
+| `smaug stop` | 3 completed | 3 completed | `run_stop_requested \| cancel_reason=user` |
+| `kill -USR1` (walltime) | 3 completed, 2 cancelled (walltime) | unchanged, and no resubmission | `run_stop_requested \| cancel_jobs=True \| cancel_reason=orchestrator_walltime`, then the jobs are cancelled again |
+
+**Root cause.** Nothing ever deletes `stop.flag`. It is written by
+`smaug stop` (`cli.py:484-491`) or by the signal handler
+(`optimize_runner.py:88-104`), and read by the run loops (`main` `:700-769`,
+`resume_main` `:1043-1110`). It stays in the run directory after the stop.
+The resumed loop finds it on its first tick and treats it as a new stop
+request.
+
+The walltime case defeats the point of the walltime design: the
+`orchestrator_walltime` reason exists so that resume resubmits those
+trials, but the old flag (with `cancel_jobs: true`) stops the run, and
+cancels again, before that work happens.
+
+**Fix options.** This is a decision for you.
+
+1. **Consume the flag when it is handled (recommended).** Once a run loop has
+   acted on `stop.flag`, rename it to `stop.flag.handled` (overwriting any
+   previous one), so the stop request stays in the run directory for
+   auditing. Add a `stop_flag_consumed` event.
+
+   A flag written while no orchestrator is running is still honored by the
+   next start. For example, `smaug stop` on a resume job that is still
+   queued in SLURM keeps it from running.
+
+   The remaining gap: if the orchestrator is killed before it reaches the
+   exit path (for example, SLURM hard-kills it after the signal's grace
+   period), the flag survives, and the next resume stops again. The
+   `run_stop_requested` event then names the old reason, and deleting the
+   flag recovers.
+2. **Archive any flag at resume start.** `resume_main` renames an existing
+   `stop.flag` before its loop starts. This also covers the hard-kill case,
+   but it silently discards a stop that was deliberately requested for a
+   queued resume job.
+3. **Both:** consume when handled, *and* archive at resume start only if the
+   flag is older than the last `run_finished` event or the status
+   `finished_at`. This covers every case, at the cost of more logic to get
+   right.
+
+**Interaction with 3b and 3c.** All three change the same stop-handling code
+in `main` and `resume_main`, so they are best done together. The new
+`_read_stop_flag` helper (3b) is the natural place to consume the flag.
+
+**Tests.**
+- A regression test of the reproduction above: stop, then resume with a
+  larger budget, then check that new trials run.
+- The same test for a walltime flag: the cancelled trials are resubmitted and
+  run.
+- Updates to `test_optimize_runner_paths.py`. Its resume stop-flag tests
+  currently *pre-write* `stop.flag` into the run directory before resuming,
+  which relies on this bug. Those tests will need to write the flag after
+  the loop starts, for example from a patched `time.sleep` on the first
+  tick.
+
+## Bug 5 (found 2026-12-18 while testing Bug 4): a walltime resume hangs
+
+**Symptom.** After the Bug 4 fix, resuming a walltime-stopped run gets
+further: it resubmits the cancelled trials. But it then makes no progress at
+all. The regression test showed `completed: 0` for more than 50 s until it was
+killed. Bug 4 hid this, because those resumes used to stop on their first tick.
+
+**Root cause: a cross-event-loop race on the job monitor.**
+1. `resume_main` runs `opt_agent.resume_run(...)` under its own
+   `asyncio.run(...)` (`optimize_runner.py`, around `:1109`).
+2. Inside it, `_resubmit_cancelled_trial` submits jobs, and `submit_job`
+   starts the job monitor *on that event loop* (`async_simagent.py:851`).
+3. `resume_run` then starts orchestration in a background thread with a new
+   loop. `_bg_coro` calls `owning.start_job_monitor()`
+   (`async_simoptagent.py:2117`), but `start_job_monitor` only creates a task
+   if the existing one is `None` or done (`async_simagent.py:1042`). The old
+   task, owned by the resume loop, is still pending at that moment, so no
+   monitor is started on the orchestration loop.
+4. `resume_main`'s `asyncio.run` then finishes and cancels the old task. The
+   log shows `Job monitor cancelled` *after* `Orchestration started`.
+5. No monitor polls the resubmitted jobs, so they never complete. A new
+   submission would restart the monitor, but none happens when the
+   resubmitted jobs already fill `max_concurrent_jobs`. That is the usual
+   walltime case: a full pool is cancelled, then resubmitted.
+
+**Fix (proposed).** In `AsyncSimAgent.start_job_monitor`, also treat a monitor
+task that belongs to a different event loop as not running:
+
+```python
+task = self._job_monitor_task
+if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+    self._job_monitor_task = asyncio.create_task(self._monitor_jobs(...))
+```
+
+A task from another loop can never be awaited or relied on from the current
+one, so starting a fresh monitor is always correct. This also covers the
+`submit_job` path (`:851`).
+
+**Verified.** With this change applied temporarily (then reverted pending
+approval), both stop-then-resume regression tests passed in 7.8 s.
+
+**Tests.**
+- Un-skip `test_resume_after_walltime_stop_resubmits_cancelled_trials`
+  (`tests/test_e2e_toy_cli.py`), which is skipped until this fix lands.
+- Add a unit test: a monitor task created on one loop (`asyncio.run`) does not
+  stop `start_job_monitor` from starting a new one on another loop.
+
 ## Steps (in order)
 
 1. Bug 1: source fix, the reworked xfail test and the new tests.
 2. Bug 2: loader and example, plus tests.
 3. Bug 3a: the three validation sites, plus tests.
-4. Bugs 3b and 3c together, since they touch the same stop-flag code in
-   `main` and `resume_main`, plus tests.
+4. Bugs 3b, 3c and 4 together, since they touch the same stop-flag code in
+   `main` and `resume_main`, plus tests. **On hold until the Bug 4 fix option
+   is chosen.**
 5. Bug 3d: logger handler guard, plus tests.
 
 ## Verification
@@ -286,3 +402,53 @@ SLURM submission is not tested.
 - **Bug 2:** fix both the loader (accept `null` for `module_loads` and
   `env_vars`) and the example (`module_loads: []`).
 - **Bug 3d:** add the handler guard.
+
+## Progress (2026-12-18)
+
+| Bug | State | Tests |
+|---|---|---|
+| 1 `wait_for_jobs` hang | Fixed (`is_terminal()`, docstring) | The xfail became a behavioral test, plus every terminal status and `postprocess_job` on `SIMULATION_FAIL`. All 6 checks fail on the old code. |
+| 2 example submit config | Fixed (loader maps `null` to empty, example uses `module_loads: []`) | The xfail was removed (path now independent of the CWD), plus a test for empty blocks |
+| 3a missing `setup_tool_name` | Fixed at all 3 sites | Absent, null, empty and blank cases for `main`, `resume_main` and `submit-backend`. 9 of 12 fail on the old code; "empty" was already caught. |
+| 3d log handlers | Fixed (marker-attribute guard) | One handler after 3 agents, and a record printed once (this one fails on the old code). Handlers the application adds are left alone. |
+| 3b, 3c, 4 stop flag | Fixed ("consume when handled": `stop.flag.handled`, single read and cancel, stop details kept in `status.json`) | Stop-flag tests updated, plus a user-stop-then-resume regression test (passes). The walltime-resume test is skipped until Bug 5 is fixed. |
+| 5 walltime resume hangs | Fixed (`start_job_monitor` replaces a monitor task from another event loop) | Unit test for a task pending on another loop (fails on the old code), and the un-skipped walltime-resume test passes 10/10 |
+
+Not changed: `agents/skills/shared/reference/examples.md:115` has the same
+all-comments `module_loads:` pattern. The loader fix makes it load, so the
+file was left as is.
+
+### Final verification (2026-12-18)
+
+- **Full suite (CI command):** 4 runs in a row, 489 passed, 1 skipped (the
+  network-only bridge install test), 95% coverage. Ruff is clean.
+- **Regression tests:** both stop-then-resume tests passed 10/10 when
+  repeated.
+- **Manual run with real `smaug` processes:**
+  - `smaug stop` then `smaug resume`: 3/8 at the stop, 10/10 after the resume.
+  - `kill -USR1` (walltime) then `smaug resume`: 3/8 at the stop, the
+    cancelled trial was resubmitted, and 10/10 after the resume.
+
+## Observation (not fixed; outside this plan)
+
+**A cancelled job can be marked as a failure by a race.** In one manual
+walltime run, one of the two in-flight jobs ended as `SIMULATION_FAIL`
+instead of `CANCELLED (orchestrator_walltime)`, so it was not resubmitted.
+
+Likely cause, inferred from the code and not confirmed:
+- On a stop, `cancel_all_jobs` runs on the main thread, while the job monitor
+  is still polling on the orchestration thread.
+- `check_job_status` checks `is_terminal()` only *before* calling the status
+  tool (`async_simagent.py:875`). If the job is killed during that call, the
+  tool's result (the toy tool reports `FAILED` for a killed process) then
+  overwrites the `CANCELLED` mark (`:907`).
+
+Impact:
+- With SLURM, a scancelled job is reported as `CANCELLED`, so the overwrite
+  should mostly be harmless.
+- With status tools that report killed jobs as failed (such as the toy tool),
+  a walltime-cancelled trial can be misclassified and dropped from the
+  resubmission.
+
+Possible fix, for a later plan: skip the status update when the job became
+terminal while the tool was running.

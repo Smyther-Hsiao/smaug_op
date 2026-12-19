@@ -9,12 +9,15 @@ run artifacts (``status.json``, ``job_registry.json``, ``bo_diagnostics.json``,
 
 import csv
 import json
+import signal
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from conftest import GP_JITTER_FILTER, ToyConfigs, find_run_dirs, write_yaml
 
 from smaug import cli
+from smaug.orchestrator import optimize_runner
 
 pytestmark = pytest.mark.filterwarnings(GP_JITTER_FILTER)
 
@@ -236,3 +239,171 @@ def test_resume_extends_budget_in_same_run(toy_configs: ToyConfigs) -> None:
     assert generations == {0, 1}
     indices = [t["tick_index"] for t in ticks]
     assert indices == sorted(indices) and len(set(indices)) == len(indices)
+
+
+class _StopOnFirstBusyTick:
+    """``time`` stand-in that requests a stop once simulations are in flight.
+
+    The runner's status loop calls ``time.sleep`` between ticks. The first time
+    it does so while the job registry shows active jobs, this calls ``stop`` (a
+    user ``smaug stop`` or a raised signal), then sleeps normally.
+    """
+
+    def __init__(
+        self, real: object, workspace: Path, stop: Callable[[Path], None]
+    ) -> None:
+        """Wrap the real ``time`` module.
+
+        Args:
+            real: The real ``time`` module.
+            workspace: Toolpack workspace used to locate the run directory.
+            stop: Called once with the run directory to request the stop.
+        """
+        self._real = real
+        self._workspace = workspace
+        self._stop = stop
+        self.fired = False
+
+    def sleep(self, seconds: float) -> None:
+        """Request the stop on the first tick with active jobs, then sleep.
+
+        Args:
+            seconds: Seconds to sleep.
+        """
+        if not self.fired:
+            for run_dir in find_run_dirs(self._workspace):
+                registry = run_dir / "job_registry.json"
+                if registry.is_file() and _load(registry).get("active_jobs"):
+                    self.fired = True
+                    self._stop(run_dir)
+        self._real.sleep(seconds)  # type: ignore[attr-defined]
+
+    def __getattr__(self, name: str) -> object:
+        """Delegate everything else to the real module.
+
+        Args:
+            name: Attribute name.
+
+        Returns:
+            The real module's attribute.
+        """
+        return getattr(self._real, name)
+
+
+def _stop_then_resume(
+    make_configs: Callable[..., ToyConfigs],
+    monkeypatch: pytest.MonkeyPatch,
+    stop: Callable[[Path], None],
+) -> tuple[ToyConfigs, Path, dict[str, object]]:
+    """Stop a toy run mid-flight, then resume it with a larger budget.
+
+    Args:
+        make_configs: Config factory fixture.
+        monkeypatch: Used to install the stopping ``time`` stand-in.
+        stop: Requests the stop, given the run directory.
+
+    Returns:
+        The configs, the run directory, and the registry as it was just
+        before the resume.
+    """
+    # Slow simulations keep jobs in flight when the stop lands.
+    configs = make_configs(setup_args={"sleep_seconds": 0.5})
+    fake_time = _StopOnFirstBusyTick(optimize_runner.time, configs.workspace, stop)
+    monkeypatch.setattr(optimize_runner, "time", fake_time)
+    assert configs.submit() == 0
+    assert fake_time.fired, "the stop was never requested"
+    monkeypatch.undo()
+
+    run_dir = configs.only_run_dir()
+    stopped = _load(run_dir / "status.json")
+    assert stopped["stopped"] is True
+    assert stopped["completed"] < stopped["total_evals"]
+    # The handled flag was consumed, so nothing is left to stop the resume.
+    assert not (run_dir / "stop.flag").exists()
+    before = _load(run_dir / "job_registry.json")
+
+    override = write_yaml(configs.root / "resume.yaml", {"total_evals": 7})
+    argv = ["resume", "--toolpack", str(configs.toolpack), "--run-dir", str(run_dir)]
+    argv += ["--run-spec", str(override), "--status-interval", "0.05"]
+    assert cli.main(argv) == 0
+    return configs, run_dir, before
+
+
+def test_resume_after_user_stop_runs_new_trials(
+    make_configs: Callable[..., ToyConfigs], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run stopped with ``smaug stop`` resumes and completes its new budget.
+
+    Regression test: the handled stop.flag used to stay in the run directory, so
+    the resumed loop re-read it on its first tick and stopped without running.
+    """
+
+    def user_stop(run_dir: Path) -> None:
+        """Issue ``smaug stop`` (no job cancellation) for ``run_dir``."""
+        assert cli.main(["stop", "--run-dir", str(run_dir)]) == 0
+
+    _, run_dir, _ = _stop_then_resume(make_configs, monkeypatch, user_stop)
+
+    status = _load(run_dir / "status.json")
+    assert status["done"] is True
+    assert status["completed"] == status["total_evals"] == 7
+    assert "stopped" not in status  # the resume itself ran to completion
+    events = _events_after_resume(run_dir)
+    assert "run_stop_requested" not in events
+    assert "run_finished | state=completed" in events
+
+
+def test_resume_after_walltime_stop_resubmits_cancelled_trials(
+    make_configs: Callable[..., ToyConfigs], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A SIGUSR1 (walltime) stop resumes, resubmitting the cancelled trials.
+
+    Regression test for two bugs: the walltime stop.flag (``cancel_jobs: true``)
+    used to survive, so the resume stopped and cancelled again instead of
+    resubmitting; and once that was fixed, the resubmitted jobs' monitor was
+    lost to a cross-event-loop race, so the resume hung.
+    """
+
+    def walltime(_run_dir: Path) -> None:
+        """Deliver the SIGUSR1 the scheduler sends ahead of the walltime."""
+        signal.raise_signal(signal.SIGUSR1)
+
+    _, run_dir, before = _stop_then_resume(make_configs, monkeypatch, walltime)
+
+    jobs_before = {**before["completed_jobs"], **before["active_jobs"]}
+    cancelled = [
+        j
+        for j in jobs_before.values()
+        if j["status"] == "CANCELLED"
+        and j.get("cancel_reason") == "orchestrator_walltime"
+    ]
+    assert cancelled, "the walltime stop should have cancelled in-flight jobs"
+
+    status = _load(run_dir / "status.json")
+    assert status["done"] is True
+    assert status["completed"] == status["total_evals"] == 7
+    events = _events_after_resume(run_dir)
+    assert "run_stop_requested" not in events
+    assert "cancelling_simulation_jobs" not in events
+
+    # Each walltime-cancelled trial was resubmitted (same params) and finished.
+    after = _load(run_dir / "job_registry.json")["completed_jobs"]
+    completed_params = [
+        j["params"] for j in after.values() if j["status"] == "COMPLETED"
+    ]
+    for job in cancelled:
+        assert job["params"] in completed_params
+
+
+def _events_after_resume(run_dir: Path) -> str:
+    """Return the events.log text written after the last ``run_resumed``.
+
+    Args:
+        run_dir: Run directory.
+
+    Returns:
+        The tail of the event log starting at the resume.
+    """
+    text = (run_dir / "events.log").read_text(encoding="utf-8")
+    marker = text.rindex("run_resumed")
+    return text[marker:]

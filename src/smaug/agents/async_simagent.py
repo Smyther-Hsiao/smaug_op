@@ -82,6 +82,10 @@ TERMINAL_STATUSES = frozenset(
     {JobStatus.COMPLETED, JobStatus.CANCELLED} | set(FAILURE_STATUSES)
 )
 
+# Attribute set on the console handler AsyncSimAgent attaches to its logger, so
+# repeated construction can tell whether SMAUG's handler is already present.
+_SMAUG_HANDLER_ATTR = "_smaug_handler"
+
 
 @dataclass
 class JobInfo:
@@ -313,14 +317,20 @@ class AsyncSimAgent:
         # Load existing job registry if available
         self._load_job_registry()
 
-        # Logger setup
+        # Logger setup. The "AsyncSimAgent" logger is process-global, so attach
+        # SMAUG's console handler only once: adding one per instance printed
+        # every record once per agent ever created, and left handlers bound to
+        # stale (e.g. closed) streams. The marker attribute identifies our
+        # handler, so handlers configured by the application are left alone.
         self.logger = logging.getLogger("AsyncSimAgent")
-        handler = logging.StreamHandler()
-        formatter = logging.Formatter(
-            "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-        )
-        handler.setFormatter(formatter)
-        self.logger.addHandler(handler)
+        if not any(getattr(h, _SMAUG_HANDLER_ATTR, False) for h in self.logger.handlers):
+            handler = logging.StreamHandler()
+            formatter = logging.Formatter(
+                "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+            )
+            handler.setFormatter(formatter)
+            setattr(handler, _SMAUG_HANDLER_ATTR, True)
+            self.logger.addHandler(handler)
         self.logger.setLevel(logging.INFO)
 
     def get_tool_registry(self) -> dict[str, dict[str, object]]:
@@ -1029,7 +1039,20 @@ class AsyncSimAgent:
         Note: Programmatic API only. Not invocable by a prompt-based LLM
         agent.
         """
-        if self._job_monitor_task is None or self._job_monitor_task.done():
+        # Start a monitor unless one is already running on *this* event loop.
+        # A task owned by another loop counts as not running: it can never be
+        # awaited here, and its loop may be shutting down. This happens on
+        # resume, where resubmitted jobs start a monitor inside resume_main's
+        # asyncio.run(), which then cancels it after orchestration has moved to
+        # its own loop in a background thread. Without this check that thread
+        # saw the doomed task as "running", started no monitor, and the
+        # resubmitted jobs were never polled (the resumed run hung).
+        task = self._job_monitor_task
+        if (
+            task is None
+            or task.done()
+            or task.get_loop() is not asyncio.get_running_loop()
+        ):
             self._job_monitor_task = asyncio.create_task(
                 self._monitor_jobs(check_status_args, post_args)
             )
@@ -1182,7 +1205,11 @@ class AsyncSimAgent:
     async def wait_for_jobs(
         self, job_ids: list[str], timeout: float | None = None
     ) -> dict[str, JobStatus]:
-        """Wait for a list of jobs to complete.
+        """Wait for a list of jobs to reach a terminal state.
+
+        A job is finished once its status is terminal (see
+        :meth:`JobStatus.is_terminal`): COMPLETED, CANCELLED, or any failure
+        status. Unknown job ids are reported as UNKNOWN and do not block.
 
         Note: Programmatic API only. Not invocable by a prompt-based LLM
         agent.
@@ -1192,7 +1219,8 @@ class AsyncSimAgent:
             timeout: Maximum time to wait in seconds (None for no timeout)
 
         Returns:
-            Dictionary mapping job IDs to their final status
+            Dictionary mapping job IDs to their final status (or their current
+            status, if the timeout expired first)
         """
         # Start time for timeout calculation
         start_time = time.time()
@@ -1216,12 +1244,13 @@ class AsyncSimAgent:
 
                 result[job_id] = job_info.status
 
-                # If job is not in a terminal state, we're not done
-                if job_info.status not in [
-                    JobStatus.COMPLETED,
-                    JobStatus.FAILED,
-                    JobStatus.CANCELLED,
-                ]:
+                # If job is not in a terminal state, we're not done. Use the
+                # shared helper rather than a hard-coded list: the specific
+                # failures (SIMULATION_FAIL, METRIC_FAIL, SETUP_FAIL,
+                # SUBMIT_FAIL) are terminal too, and check_job_status records the
+                # status tool's FAILED as SIMULATION_FAIL, so a list containing
+                # only FAILED would never match a failed simulation.
+                if not job_info.status.is_terminal():
                     all_complete = False
 
             # If all jobs are complete, we're done

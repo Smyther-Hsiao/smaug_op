@@ -14,7 +14,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import ToyConfigs, run_spec_dict, write_yaml
+from conftest import (
+    MISSING_SETUP_TOOL_CASES,
+    ToyConfigs,
+    run_spec_dict,
+    spec_missing_setup_tool,
+    write_yaml,
+)
 
 from smaug import cli
 from smaug.agents.async_simoptagent import AsyncSimOptAgent
@@ -193,6 +199,21 @@ def test_submit_backend_bad_run_spec(
     toy_configs.run_spec.write_text("- just\n- a list\n", encoding="utf-8")
     assert cli.main(submit_argv(toy_configs, submit_yaml)) == 2
     assert "Error loading run-spec" in capsys.readouterr().out
+    assert sbatch.calls == []
+
+
+@pytest.mark.parametrize("case", MISSING_SETUP_TOOL_CASES)
+def test_submit_backend_missing_setup_tool_name(
+    toy_configs: ToyConfigs,
+    submit_yaml: Path,
+    sbatch: FakeSbatch,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+) -> None:
+    """A run spec without a usable ``setup_tool_name`` exits 2 before sbatch."""
+    write_yaml(toy_configs.run_spec, spec_missing_setup_tool(case))
+    assert cli.main(submit_argv(toy_configs, submit_yaml)) == 2
+    assert "run spec missing 'setup_tool_name'" in capsys.readouterr().out
     assert sbatch.calls == []
 
 
@@ -842,6 +863,28 @@ def test_load_submit_config_validation(
         load_submit_config(_write_submit(tmp_path, data))
 
 
+def test_load_submit_config_empty_optional_blocks(tmp_path: Path) -> None:
+    """Empty ``module_loads:`` / ``env_vars:`` keys (YAML null) mean "none".
+
+    Regression test: a key followed only by commented-out items parses as null,
+    which the loader used to reject as the wrong type.
+    """
+    path = tmp_path / "s.yaml"
+    path.write_text(
+        "version: 1\npartition: std\ntime: '01:00:00'\n"
+        "module_loads:  # all items commented out\n  # - gcc/11.2.0\n"
+        "env_vars:\n",
+        encoding="utf-8",
+    )
+    cfg = load_submit_config(str(path))
+    assert cfg["module_loads"] == []
+    assert cfg["env_vars"] == {}
+    # An empty list/mapping adds no module or export lines to the script.
+    script = generate_sbatch_script("/t", "/r", cfg, "/run")
+    assert "module load" not in script
+    assert "export " not in script
+
+
 def test_load_submit_config_null_python_executable(tmp_path: Path) -> None:
     """``python_executable: null`` is accepted by the validator."""
     data = {**SUBMIT_CONFIG, "python_executable": None}
@@ -943,15 +986,16 @@ def test_generate_script_resume_without_policy() -> None:
     assert script.splitlines()[-1] == "    --status-interval 15.0"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="BUG: shipped example has an all-comment 'module_loads:' (YAML null) "
-    "which load_submit_config rejects as 'must be a list'",
-)
 def test_submit_config_yaml_roundtrip_matches_example() -> None:
     """The shipped example submit config loads and generates a script."""
-    cfg = load_submit_config("examples/toy_cli/submit_opt_branin.yaml")
+    example = (
+        Path(__file__).resolve().parents[1]
+        / "examples"
+        / "toy_cli"
+        / "submit_opt_branin.yaml"
+    )
+    cfg = load_submit_config(str(example))
+    assert cfg["module_loads"] == []
     assert cfg["job_name"] == "branin_opt"
     script = generate_sbatch_script("/t", "/r", cfg, "/run")
     assert "#SBATCH --job-name=branin_opt" in script

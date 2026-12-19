@@ -18,7 +18,14 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import GP_JITTER_FILTER, ToyConfigs, run_spec_dict, write_yaml
+from conftest import (
+    GP_JITTER_FILTER,
+    MISSING_SETUP_TOOL_CASES,
+    ToyConfigs,
+    run_spec_dict,
+    spec_missing_setup_tool,
+    write_yaml,
+)
 
 from smaug.agents.async_simoptagent import DiagnosticsConfig
 from smaug.orchestrator import optimize_runner
@@ -86,6 +93,25 @@ def _precreate_run_dir(configs: ToyConfigs, name: str = "opt-backend") -> Path:
     (run_dir / "toolpack.resolved.json").write_text(json.dumps(toolpack))
     (run_dir / "run_spec.json").write_text(json.dumps(run_spec_dict()))
     return run_dir
+
+
+def _assert_stop_recorded(run_dir: Path, cancel_jobs: bool, reason: str) -> None:
+    """Assert a handled stop was consumed and recorded in status.json.
+
+    Args:
+        run_dir: Run directory of the stopped run.
+        cancel_jobs: Expected ``cancelled_jobs`` value.
+        reason: Expected ``cancel_reason`` value.
+    """
+    # Consumed: renamed so a later resume does not re-read it as a new stop.
+    assert not (run_dir / "stop.flag").exists()
+    assert (run_dir / "stop.flag.handled").is_file()
+    assert "stop_flag_consumed" in _events(run_dir)
+    status = _load(run_dir / "status.json")
+    assert status["stopped"] is True
+    assert status["cancelled_jobs"] is cancel_jobs
+    assert status["cancel_reason"] == reason
+    assert "finished_at" in status
 
 
 def _write_spec(configs: ToyConfigs, spec: object) -> None:
@@ -163,14 +189,23 @@ def test_main_non_mapping_run_spec_returns_2(
     assert "run spec YAML must be a mapping" in err
 
 
+@pytest.mark.parametrize("case", MISSING_SETUP_TOOL_CASES)
+def test_main_missing_setup_tool_name_returns_2(
+    toy_configs: ToyConfigs, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    """A run spec without a usable ``setup_tool_name`` is rejected up front."""
+    _write_spec(toy_configs, spec_missing_setup_tool(case))
+    assert optimize_runner.main(_main_argv(toy_configs)) == 2
+    assert "run spec missing 'setup_tool_name'" in capsys.readouterr().err
+    # Rejected before any run directory is created.
+    assert not toy_configs.workspace.exists() or not any(
+        toy_configs.workspace.rglob("opt-*")
+    )
+
+
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        pytest.param(
-            {"setup_tool_name": ""},
-            "run spec missing 'setup_tool_name'",
-            id="empty-setup-tool",
-        ),
         pytest.param(
             {"space": ["x1", "x2"]},
             "run spec 'space' must be a mapping",
@@ -302,36 +337,44 @@ def test_main_backend_stop_flag_json(
     assert ("simulation_jobs_cancelled" in events) is expect_cancel
     assert "error_reading_stop_flag" not in events
     assert "run_finished | state=completed" in events
+    # Jobs are cancelled once: the exit path no longer re-reads the flag.
+    assert events.count("cancelling_simulation_jobs") == int(expect_cancel)
 
     status = _load(run_dir / "status.json")
     assert status["done"] is True
-    assert "finished_at" in status
+    _assert_stop_recorded(run_dir, expect_cancel, reason)
     # The backend path re-writes run_spec.json with the resolved optimizer block.
     assert "acquisition" in _load(run_dir / "run_spec.json")["optimizer"]
     assert _load(run_dir / "run_spec.json")["diagnostics"]["enabled"] is True
 
 
 @pytest.mark.parametrize(
-    "payload",
+    ("payload", "expect_read_error"),
     [
-        pytest.param("this is { not json", id="malformed"),
-        pytest.param("", id="empty-legacy"),
-        pytest.param("[1, 2]", id="json-list"),
+        pytest.param("{ broken", True, id="malformed"),
+        pytest.param("this is not a mapping", False, id="plain-text"),
+        pytest.param("", False, id="empty-legacy"),
+        pytest.param("[1, 2]", False, id="json-list"),
     ],
 )
-def test_main_backend_stop_flag_unparsable(
-    toy_configs: ToyConfigs, payload: str
+def test_main_backend_stop_flag_without_directive(
+    toy_configs: ToyConfigs, payload: str, expect_read_error: bool
 ) -> None:
-    """Non-object ``stop.flag`` contents stop the run without cancelling jobs."""
+    """A flag with no usable directive is a plain stop that cancels nothing.
+
+    Only content that cannot be parsed at all logs ``error_reading_stop_flag``;
+    empty, plain-text and non-mapping flags are valid "just stop" requests.
+    """
     run_dir = _precreate_run_dir(toy_configs)
     (run_dir / "stop.flag").write_text(payload)
     assert optimize_runner.main(_main_argv(toy_configs, "--run-dir", str(run_dir))) == 0
 
     events = _events(run_dir)
     assert "run_stop_requested | cancel_jobs=False | cancel_reason=user" in events
-    assert "error_reading_stop_flag" in events
+    assert ("error_reading_stop_flag" in events) is expect_read_error
     assert "cancelling_simulation_jobs" not in events
     assert "run_finished | state=completed" in events
+    _assert_stop_recorded(run_dir, False, "user")
 
 
 def test_main_backend_yaml_stop_flag_cancels(toy_configs: ToyConfigs) -> None:
@@ -341,8 +384,11 @@ def test_main_backend_yaml_stop_flag_cancels(toy_configs: ToyConfigs) -> None:
     assert optimize_runner.main(_main_argv(toy_configs, "--run-dir", str(run_dir))) == 0
     events = _events(run_dir)
     assert "run_stop_requested | cancel_jobs=True | cancel_reason=user" in events
-    # The post-stop re-read only understands JSON, so it logs a read error.
-    assert "error_reading_stop_flag" in events
+    # Regression: the exit path used to re-read the flag as JSON only, logging a
+    # spurious read error (and cancelling a second time).
+    assert "error_reading_stop_flag" not in events
+    assert events.count("cancelling_simulation_jobs") == 1
+    _assert_stop_recorded(run_dir, True, "user")
 
 
 def test_main_backend_workspace_derived_from_run_dir(
@@ -464,9 +510,11 @@ def test_main_sigusr1_writes_stop_flag_and_cancels_jobs(
     assert "run_marked_done" in events
     assert "cancelling_simulation_jobs | cancel_reason=orchestrator_walltime" in events
     assert "simulation_jobs_cancelled" in events
-    flag = _load(run_dir / "stop.flag")
+    # The handler's flag is handled on the exit path, then consumed.
+    flag = _load(run_dir / "stop.flag.handled")
     assert flag["cancel_reason"] == "orchestrator_walltime"
     assert flag["signal"] == "SIGUSR1"
+    _assert_stop_recorded(run_dir, True, "orchestrator_walltime")
 
 
 # ---------------------------------------------------------------------------
@@ -682,13 +730,15 @@ def test_resume_merge_failure_returns_3(
     assert "Failed to merge run-specs" in capsys.readouterr().out
 
 
-def test_resume_empty_setup_tool_name_returns_2(
-    toy_configs: ToyConfigs, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("case", MISSING_SETUP_TOOL_CASES)
+def test_resume_missing_setup_tool_name_returns_2(
+    toy_configs: ToyConfigs, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """A merged spec with an empty ``setup_tool_name`` is rejected."""
+    """A merged spec without a usable ``setup_tool_name`` is rejected."""
     run_dir = toy_configs.root / "run"
     run_dir.mkdir()
-    (run_dir / "run_spec.json").write_text(json.dumps(run_spec_dict(setup_tool_name="")))
+    spec = spec_missing_setup_tool(case)
+    (run_dir / "run_spec.json").write_text(json.dumps(spec), encoding="utf-8")
     assert optimize_runner.resume_main(_resume_argv(toy_configs, run_dir)) == 2
     assert "missing 'setup_tool_name'" in capsys.readouterr().out
 
@@ -743,7 +793,7 @@ def test_resume_run_failure_returns_4(
         pytest.param('{"cancel_jobs": true, "cancel_reason": "user"}', True, False),
         pytest.param('{"cancel_jobs": false}', False, False),
         pytest.param("{ broken", False, True),
-        pytest.param("", False, True),
+        pytest.param("", False, False),
     ],
     ids=["cancel", "no-cancel", "malformed", "empty-legacy"],
 )
@@ -753,7 +803,11 @@ def test_resume_stop_flag(
     expect_cancel: bool,
     expect_read_error: bool,
 ) -> None:
-    """A stop.flag in the resumed run dir stops it before new work finishes."""
+    """A flag written while no orchestrator runs is honored by the next resume.
+
+    This is the queued-job case: ``smaug stop`` on a resume job still waiting in
+    SLURM. The flag is consumed once handled.
+    """
     configs, run_dir = resumable()
     (run_dir / "stop.flag").write_text(payload)
     argv = _resume_argv(configs, run_dir, "--run-spec", str(configs.run_spec))
@@ -765,6 +819,8 @@ def test_resume_stop_flag(
     assert ("cancelling_simulation_jobs" in events) is expect_cancel
     assert ("error_reading_stop_flag" in events) is expect_read_error
     assert "run_finished | state=completed" in events
+    reason = "user"
+    _assert_stop_recorded(run_dir, expect_cancel, reason)
 
     merged = _load(run_dir / "run_spec.json")
     assert merged["total_evals"] == 6

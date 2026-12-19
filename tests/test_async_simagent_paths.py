@@ -492,6 +492,46 @@ def test_stop_job_monitor_cancels_running_task(tmp_path: Path) -> None:
     assert _run(go) == (True, True, True)
 
 
+def test_start_job_monitor_replaces_task_from_another_loop(tmp_path: Path) -> None:
+    """A monitor still pending on another event loop does not block a new one.
+
+    Regression test for the resume hang: resubmitted jobs started a monitor on
+    ``resume_main``'s event loop, and the orchestration loop (in a background
+    thread) saw that still-pending task as running, so it started no monitor of
+    its own; the old task was then cancelled with its loop.
+    """
+    agent = _make_agent(tmp_path)
+    _add_job(agent)  # an active RUNNING job keeps the monitor alive
+
+    old_loop = asyncio.new_event_loop()
+    old_task: asyncio.Task[None] | None = None
+    try:
+        # Create the monitor on the old loop and leave it pending, exactly the
+        # state the orchestration thread observed during the race.
+        old_loop.run_until_complete(agent.start_job_monitor())
+        old_task = agent._job_monitor_task
+        assert old_task is not None and not old_task.done()
+
+        async def go() -> tuple[bool, bool]:
+            """Start the monitor on this loop, then stop it."""
+            await agent.start_job_monitor()
+            new_task = agent._job_monitor_task
+            replaced = new_task is not old_task
+            on_this_loop = (
+                new_task is not None
+                and new_task.get_loop() is asyncio.get_running_loop()
+            )
+            await agent.stop_job_monitor()
+            return replaced, on_this_loop
+
+        assert _run(go) == (True, True)
+    finally:
+        if old_task is not None and not old_task.done():
+            old_task.cancel()
+            old_loop.run_until_complete(asyncio.gather(old_task, return_exceptions=True))
+        old_loop.close()
+
+
 def test_wait_for_jobs_unknown_ids_return_immediately(tmp_path: Path) -> None:
     """Unknown job ids map to UNKNOWN and do not block."""
     agent = _make_agent(tmp_path)
@@ -544,31 +584,66 @@ def test_wait_for_jobs_returns_when_jobs_complete(tmp_path: Path) -> None:
     assert agent.list_active_jobs() == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "BUG: wait_for_jobs only treats COMPLETED/FAILED/CANCELLED as final, but "
-        "check_job_status rewrites FAILED to SIMULATION_FAIL (also METRIC_FAIL, "
-        "SETUP_FAIL, SUBMIT_FAIL are terminal), so waiting on a failed job blocks "
-        "until timeout (or forever) instead of returning."
-    ),
-)
-def test_wait_for_jobs_returns_promptly_for_simulation_failure(tmp_path: Path) -> None:
-    """A simulation-failed job should end the wait immediately."""
+def test_wait_for_jobs_returns_for_simulation_failure(tmp_path: Path) -> None:
+    """A simulation-failed job ends the wait instead of blocking forever.
+
+    The status tool's ``FAILED`` is recorded as ``SIMULATION_FAIL``. Regression
+    test: ``wait_for_jobs`` used a hard-coded COMPLETED/FAILED/CANCELLED list, so
+    it never returned for this job. No timeout is passed to ``wait_for_jobs``;
+    ``_run``'s outer ``asyncio.wait_for`` turns a hang into a test failure
+    without asserting on wall time.
+    """
     _STATE["status_result"] = {"status": "FAILED"}
     agent = _make_agent(tmp_path)
     _add_job(agent, "j1")
 
-    async def go() -> float:
-        """Wait with a generous timeout and return the elapsed seconds."""
-        t0 = time.time()
+    async def go() -> dict[str, JobStatus]:
+        """Wait with no timeout, then stop the monitor."""
         try:
-            await agent.wait_for_jobs(["j1"], timeout=0.6)
+            return await agent.wait_for_jobs(["j1"])
         finally:
             await agent.stop_job_monitor()
-        return time.time() - t0
 
-    assert _run(go) < 0.3
+    assert _run(go, timeout=10) == {"j1": JobStatus.SIMULATION_FAIL}
+
+
+@pytest.mark.parametrize(
+    "status", sorted(sim_mod.TERMINAL_STATUSES, key=lambda s: s.value)
+)
+def test_wait_for_jobs_returns_for_every_terminal_status(
+    tmp_path: Path, status: JobStatus
+) -> None:
+    """Every terminal status (success, cancel, each failure kind) ends the wait."""
+    agent = _make_agent(tmp_path)
+    _add_job(agent, "j1", status)
+
+    async def go() -> dict[str, JobStatus]:
+        """Wait with no timeout, then stop the monitor."""
+        try:
+            return await agent.wait_for_jobs(["j1"])
+        finally:
+            await agent.stop_job_monitor()
+
+    assert _run(go, timeout=10) == {"j1": status}
+
+
+def test_postprocess_simulation_failed_job_raises(tmp_path: Path) -> None:
+    """postprocess_job on a SIMULATION_FAIL job raises rather than hanging."""
+    _STATE["status_result"] = {"status": "FAILED"}
+    agent = _make_agent(tmp_path, postprocess_tool=_post_t)
+    _add_job(agent, "f", JobStatus.RUNNING)
+
+    async def go() -> None:
+        """Run postprocess_job and always stop the monitor."""
+        try:
+            await agent.postprocess_job("f")
+        finally:
+            await agent.stop_job_monitor()
+
+    with pytest.raises(ValueError, match="did not complete successfully.*SIMULATION"):
+        _run(go, timeout=10)
+    # The failed job is never handed to the postprocess tool.
+    assert _STATE["post_calls"] == []
 
 
 def test_submit_batch_jobs_records_failures_and_continues(tmp_path: Path) -> None:
@@ -789,3 +864,44 @@ def test_monitor_reraises_unexpected_errors(tmp_path: Path) -> None:
 
     with pytest.raises(KeyError, match="kaboom"):
         _run(go)
+
+
+# ---------------------------------------------------------------------------
+# Logger handler guard
+# ---------------------------------------------------------------------------
+def _smaug_handlers() -> list[logging.Handler]:
+    """Return the SMAUG-owned handlers on the shared ``AsyncSimAgent`` logger.
+
+    Returns:
+        Handlers carrying SMAUG's marker attribute.
+    """
+    logger = logging.getLogger("AsyncSimAgent")
+    return [h for h in logger.handlers if getattr(h, sim_mod._SMAUG_HANDLER_ATTR, False)]
+
+
+def test_repeated_agents_attach_one_handler(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Constructing several agents leaves one SMAUG handler; records print once.
+
+    Regression test: each ``AsyncSimAgent()`` used to add another StreamHandler
+    to the process-global logger, so every record was printed once per agent.
+    """
+    agents = [_make_agent(tmp_path / f"a{i}") for i in range(3)]
+    assert len(_smaug_handlers()) == 1
+
+    agents[-1].logger.info("guard-check-record")
+    assert capsys.readouterr().err.count("guard-check-record") == 1
+
+
+def test_handler_guard_leaves_application_handlers_alone(tmp_path: Path) -> None:
+    """A handler the application added is kept, and SMAUG still adds its own."""
+    logger = logging.getLogger("AsyncSimAgent")
+    app_handler = logging.NullHandler()
+    logger.addHandler(app_handler)
+    try:
+        _make_agent(tmp_path)
+        assert app_handler in logger.handlers
+        assert len(_smaug_handlers()) == 1
+    finally:
+        logger.removeHandler(app_handler)

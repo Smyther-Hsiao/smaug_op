@@ -186,6 +186,29 @@ def run_spec_dict(**overrides: object) -> dict[str, object]:
     return spec
 
 
+# Ways a run spec can lack a usable ``setup_tool_name``. Each must be rejected
+# up front; ``str(None)`` once turned an absent key into the string "None".
+MISSING_SETUP_TOOL_CASES = ("absent", "null", "empty", "blank")
+
+
+def spec_missing_setup_tool(case: str) -> dict[str, object]:
+    """Build a toy run spec whose ``setup_tool_name`` is unusable.
+
+    Args:
+        case: One of :data:`MISSING_SETUP_TOOL_CASES`.
+
+    Returns:
+        The run spec mapping.
+    """
+    spec = run_spec_dict()
+    values = {"null": None, "empty": "", "blank": "   "}
+    if case == "absent":
+        del spec["setup_tool_name"]
+    else:
+        spec["setup_tool_name"] = values[case]
+    return spec
+
+
 def write_yaml(path: Path, data: object) -> Path:
     """Write ``data`` as YAML to ``path``.
 
