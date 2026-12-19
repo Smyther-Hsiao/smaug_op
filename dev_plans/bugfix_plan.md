@@ -425,6 +425,71 @@ orchestrator.
    a walltime stop with registered in-flight trials. A separate deterministic
    test (patching `register_trial`, as in the reproduction) covers Bug 6.
 
+## Bug 7 (approved 2026-12-19): job state races between threads
+
+This was formerly recorded as an "Observation" (a cancelled job marked
+`SIMULATION_FAIL`). Fixing it is approved.
+
+**Root cause.** Two threads mutate one `AsyncSimAgent`'s job state with no
+shared lock:
+- the stop path (`cancel_all_jobs`, then `cancel_job`, on the main thread);
+- the job monitor (on the orchestration thread's event loop).
+
+The existing `_registry_lock` is an `asyncio.Lock`, which only coordinates
+tasks on one event loop. The concrete races are:
+1. `cancel_job` kills the job (`_issue_cancel`) *before* marking it
+   `CANCELLED`. A monitor poll in between sees the dead process (the toy tool
+   reports `FAILED`) and records `SIMULATION_FAIL`. `cancel_job` then
+   returns early, because the job already looks finished.
+2. `check_job_status` checks `is_terminal()` only before the status-tool
+   call, then assigns the tool's result unconditionally (`:907`). This can
+   overwrite a `CANCELLED` set during the call.
+3. The monitor moves a finished job with `del self._active_jobs[job_id]`
+   (`:1132`), and `cancel_job` moves it with `del` too (`:1371`). Whichever
+   runs second raises `KeyError`, which kills the monitor.
+4. `_save_job_registry` builds dict comprehensions over both maps while the
+   other thread may insert or move jobs ("dictionary changed size during
+   iteration"). The error is caught, so the save is silently skipped.
+   `get_job_info` checks membership and then indexes, which can also race.
+
+**Fix.**
+- Add an agent-wide `threading.RLock` (`_state_lock`). Use it for every read
+  and write of `_active_jobs` / `_completed_jobs` and for status
+  transitions. Hold it only for quick in-memory steps, never across a tool
+  call or an `await`.
+- `cancel_job`: under the lock, re-check for a terminal status, mark
+  `CANCELLED` (end time, reason) and move the job to completed. *Then* issue
+  the scheduler cancel, then save. The documented two phases swap order. Both
+  still always happen, so the semantics are otherwise unchanged.
+- `check_job_status`: after the tool returns, apply the result under the lock
+  only if the job is still not terminal; otherwise return the status that is
+  already set.
+- Monitor: snapshot active ids under the lock, look jobs up with `.get`, and
+  move jobs with `pop(job_id, None)`, so a job already moved by `cancel_job`
+  is skipped.
+- `_save_job_registry`: build the snapshot and write the file under the
+  lock, so two threads can't interleave writes into a corrupt file. The write
+  is small; this changed from the original "write outside the lock" during
+  implementation. `get_job_info`, `list_active_jobs` and `list_completed_jobs`
+  read under the lock. The job inserts in `setup_job` and `submit_job` take
+  the lock.
+
+**Trade-off.** If a job finishes at the same instant it is cancelled, the
+cancel wins, and the job is recorded `CANCELLED` with the stop's reason. A
+walltime cancel resubmits that trial on resume, so the only cost is
+recomputing it. I chose this because "cancel requested" is the deliberate
+action.
+
+**Tests.**
+- The overwrite race, deterministic: a status tool that blocks until
+  `cancel_job` has run, then returns `FAILED`. The job must stay `CANCELLED`
+  with its reason.
+- The mark-first order: a cancel tool that records the job's status at the
+  moment it is invoked, which must already be `CANCELLED`.
+- A monitor move after `cancel_job` has already moved the job: there is no
+  `KeyError`, and the monitor keeps running.
+- The full suite, run repeatedly and under CPU load.
+
 ## Steps (in order)
 
 1. Bug 1: source fix, the reworked xfail test and the new tests.
@@ -463,6 +528,7 @@ SLURM submission is not tested.
 | 3a missing `setup_tool_name` | Fixed at all 3 sites | Absent, null, empty and blank cases for `main`, `resume_main` and `submit-backend`. 9 of 12 fail on the old code; "empty" was already caught. |
 | 3d log handlers | Fixed (marker-attribute guard) | One handler after 3 agents, and a record printed once (this one fails on the old code). Handlers the application adds are left alone. |
 | 3b, 3c, 4 stop flag | Fixed ("consume when handled": `stop.flag.handled`, single read and cancel, stop details kept in `status.json`) | Stop-flag tests updated, plus a user-stop-then-resume regression test (passes). The walltime-resume test is skipped until Bug 5 is fixed. |
+| 7 job-state races between threads | Fixed (agent-wide `threading.RLock`; `cancel_job` marks before killing; `check_job_status` won't overwrite a terminal status; monitor/move/save/lookup are lock-safe; a failed postprocess no longer overwrites a cancel) | 3 deterministic gated-tool tests (all fail on the old code). Real walltime stop/resume repeated 5 times: no `SIMULATION_FAIL`, all resumes 10/10. Full suite 3/3, plus 1 run under load. |
 | 6 stop misses a just-submitted job | Fixed (`cancel_all_jobs` also cancels active registry jobs without a trial, over a snapshot of `run.trials`, and logs failures) | A deterministic test (stop between submit and register) fails on the old code. The walltime-resume trigger now waits for `in_flight > 0`. Under full CPU load: 15/15. |
 | 5 walltime resume hangs | Fixed (`start_job_monitor` replaces a monitor task from another event loop) | Unit test for a task pending on another loop (fails on the old code), and the un-skipped walltime-resume test passes 10/10 |
 
@@ -481,7 +547,7 @@ file was left as is.
   - `kill -USR1` (walltime) then `smaug resume`: 3/8 at the stop, the
     cancelled trial was resubmitted, and 10/10 after the resume.
 
-## Observation (not fixed; outside this plan)
+## Observation (now Bug 7; see above)
 
 **A cancelled job can be marked as a failure by a race.** In one manual
 walltime run, one of the two in-flight jobs ended as `SIMULATION_FAIL`

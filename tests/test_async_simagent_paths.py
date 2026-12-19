@@ -12,8 +12,9 @@ import json
 import logging
 import os
 import subprocess
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -905,3 +906,141 @@ def test_handler_guard_leaves_application_handlers_alone(tmp_path: Path) -> None
         assert len(_smaug_handlers()) == 1
     finally:
         logger.removeHandler(app_handler)
+
+
+# ---------------------------------------------------------------------------
+# Cross-thread races between the stop path and the job monitor
+# ---------------------------------------------------------------------------
+# The runner handles a stop on its main thread while the job monitor polls on
+# the orchestration thread. These tools let a test pause a status poll inside
+# the tool call, act from the other thread, then release it.
+_GATE: dict[str, threading.Event] = {}
+
+
+@tool
+def _gated_status_t(PATH_TO_OUTPUT: str, SIM_OUTPUT_FILE: str, job_id: str) -> dict:
+    """Status tool that blocks until released, then reports ``_STATE`` status."""
+    _GATE["entered"].set()
+    assert _GATE["release"].wait(timeout=10), "test never released the status tool"
+    return dict(_STATE["status_result"])  # type: ignore[arg-type]
+
+
+@tool
+def _recording_cancel_t(job_id: str) -> str:
+    """Cancel tool recording the job's local status at the moment it is called."""
+    agent: AsyncSimAgent = _STATE["agent"]  # type: ignore[assignment]
+    ji = agent.get_job_info(job_id)
+    _STATE["status_at_cancel"] = ji.status if ji else None
+    return "ok"
+
+
+@pytest.fixture
+def gate() -> Iterator[dict[str, threading.Event]]:
+    """Fresh ``entered``/``release`` events for the gated status tool.
+
+    Yields:
+        The shared gate mapping, reset for this test.
+    """
+    _GATE.clear()
+    _GATE["entered"] = threading.Event()
+    _GATE["release"] = threading.Event()
+    yield _GATE
+    _GATE["release"].set()  # never leave a worker thread blocked
+
+
+def _in_thread(coro_factory: Callable[[], object]) -> tuple[threading.Thread, dict]:
+    """Run a coroutine on its own event loop in a background thread.
+
+    Mirrors the runner, where orchestration and the monitor live on a separate
+    thread's loop.
+
+    Args:
+        coro_factory: Zero-argument callable returning the coroutine.
+
+    Returns:
+        The started thread and a dict that receives ``result`` or ``error``.
+    """
+    out: dict[str, object] = {}
+
+    def target() -> None:
+        """Run the coroutine and capture its outcome."""
+        try:
+            out["result"] = asyncio.run(coro_factory())  # type: ignore[arg-type]
+        except BaseException as e:  # surfaced to the test thread below
+            out["error"] = e
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    return thread, out
+
+
+def test_cancel_during_status_poll_is_not_overwritten(
+    tmp_path: Path, gate: dict[str, threading.Event]
+) -> None:
+    """A cancel landing mid-poll keeps CANCELLED; the poll's FAILED is dropped.
+
+    Regression test: check_job_status checked for a terminal status only before
+    the tool call, so a FAILED reported for the just-killed process overwrote
+    the cancel as SIMULATION_FAIL, and the walltime trial was not resubmitted.
+    """
+    _STATE["status_result"] = {"status": "FAILED"}
+    agent = _make_agent(tmp_path, job_status_tool=_gated_status_t)
+    _add_job(agent, "j1")
+
+    thread, out = _in_thread(lambda: agent.check_job_status("j1"))
+    assert gate["entered"].wait(timeout=10)
+    # The monitor thread is now inside the status tool. Cancel from here.
+    assert _run(lambda: agent.cancel_job("j1", reason="orchestrator_walltime"))
+    gate["release"].set()
+    thread.join(timeout=10)
+
+    assert "error" not in out
+    assert out["result"] == JobStatus.CANCELLED
+    ji = agent.get_job_info("j1")
+    assert ji is not None
+    assert ji.status == JobStatus.CANCELLED
+    assert ji.cancel_reason == "orchestrator_walltime"
+
+
+def test_cancel_marks_job_before_scheduler_cancel(tmp_path: Path) -> None:
+    """The job is already CANCELLED locally when the cancel tool runs.
+
+    Marking first is what keeps a concurrent poll from seeing a dying job that
+    still looks active and recording the kill as a failure.
+    """
+    agent = _make_agent(tmp_path, cancel_tool=_recording_cancel_t)
+    _STATE["agent"] = agent
+    _add_job(agent, "j1")
+
+    assert _run(lambda: agent.cancel_job("j1", reason="user"))
+    assert _STATE["status_at_cancel"] == JobStatus.CANCELLED
+    assert agent.list_active_jobs() == []
+    assert agent.list_completed_jobs() == ["j1"]
+
+
+def test_monitor_survives_job_moved_by_concurrent_cancel(
+    tmp_path: Path, gate: dict[str, threading.Event]
+) -> None:
+    """The monitor tolerates cancel_job moving a job while it is polling it.
+
+    Regression test: the monitor moved finished jobs with ``del``; if
+    cancel_job (another thread) had already moved the job, that raised
+    KeyError and killed the monitor.
+    """
+    _STATE["status_result"] = {"status": "COMPLETED", "exit_code": 0}
+    agent = _make_agent(tmp_path, job_status_tool=_gated_status_t)
+    _add_job(agent, "j1")
+
+    thread, out = _in_thread(lambda: agent._monitor_jobs())
+    assert gate["entered"].wait(timeout=10)
+    assert _run(lambda: agent.cancel_job("j1", reason="user"))
+    gate["release"].set()
+    thread.join(timeout=10)
+
+    # The monitor exited normally (no active jobs left), without an error.
+    assert not thread.is_alive()
+    assert "error" not in out
+    ji = agent.get_job_info("j1")
+    assert ji is not None and ji.status == JobStatus.CANCELLED
+    assert agent.list_active_jobs() == []
+    assert agent.list_completed_jobs() == ["j1"]
