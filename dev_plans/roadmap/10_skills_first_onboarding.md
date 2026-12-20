@@ -80,21 +80,30 @@ works *only* through a skill), a docs page, and an acceptance test.
   already, plus `validate`, `dry-run`, `doctor` and `export-csv --json`.
   Schemas are documented in `docs/file_formats.md` (K4).
 
-### Keeping optimization out of the user's path (P2, and K5)
+### One set of files, two interfaces (P2, P6, K5)
 
-- **K5, `docs/settings.md`:** lists every user-facing key, marked *problem*
+- **K5, `docs/settings.md`:** lists every user-facing key in the toolpack, the
+  run spec, the resume override and the submit config, marked *problem*
   (parameters, objectives, budget, concurrency, resources, tool arguments) or
-  *expert override* (the `optimizer:` block, `optimizer.feasibility.enabled`).
-  `smaug validate` and the skills read this list from a single module, so it
-  is enforced in code.
-- **Skills never ask about expert overrides.** `smaug-optimization-setup`
-  writes no `optimizer:` block. `smaug-bo-health` keeps its ability to change
-  expert overrides, but only to apply a `diagnose` recommendation, after
-  explaining it in plain language, with the user's agreement, and through a
-  resume. Its "no new knobs" guardrail stays.
-- **Docs:** the expert material (`docs/surrogate_model.md`, the `optimizer:`
-  reference, `docs/surrogate_model_diagnostics.md`) moves under an "Expert
-  reference" section, out of the getting-started path.
+  *optimizer override* (the `optimizer:` block, including
+  `optimizer.feasibility.enabled`). `smaug validate` and the skills read this
+  list from a single module, so it's enforced in code. It doubles as the
+  reference for manual users.
+- **Manual users keep full control.** Hand-written YAML and the CLI work
+  exactly as today. `smaug validate` and `smaug dry-run` are just as useful
+  without an agent.
+- **The agent path doesn't push optimizer overrides.**
+  - `smaug-optimization-setup` writes no `optimizer:` block unless the user
+    asks for a setting.
+  - `smaug-bo-health` proposes a change when `diagnose` recommends one,
+    explains it in plain language, gets the user's agreement, and applies it
+    through a resume. Its "no new knobs" guardrail stays.
+  - A user who asks for an override by name gets it, with a short explanation
+    of what it does.
+- **Docs:** the optimizer material (`docs/surrogate_model.md`, the `optimizer:`
+  reference, `docs/surrogate_model_diagnostics.md`) sits in the "Manual
+  configuration reference" next to the rest of the run-spec reference. It's
+  linked from the getting-started path but not required reading.
 
 ### Documentation organized by journey
 
@@ -104,8 +113,11 @@ works *only* through a skill), a docs page, and an acceptance test.
   where needed, then `validate` and `dry-run`.
 - **Run on a cluster:** SLURM and Flux (after A2).
 - **Understand results and health:** J7-J8.
-- **Expert reference:** the optimizer settings, the file formats, the
-  architecture.
+- **Manual configuration reference:** every toolpack, run-spec, resume and
+  submit-config key (K5), including the `optimizer:` overrides; the CLI
+  commands; and a "drive SMAUG without an agent" walkthrough using the
+  `examples/` configurations.
+- **Internals:** the file formats (K4) and the architecture.
 
 ## Files to change
 
@@ -120,7 +132,8 @@ works *only* through a skill), a docs page, and an acceptance test.
     `docs/bring_your_own_simulation.md`.
 - **Changed:**
   - all skills: plain-function tools, the `validate`/`dry-run` steps, no
-    expert overrides in setup, and plain-language explanations;
+    unrequested `optimizer:` settings in setup, and plain-language
+    explanations;
   - `pyproject.toml` (package data);
   - `docs/index.md`, reorganized by journey;
   - `README.md`.
@@ -137,9 +150,11 @@ The order follows user impact, and allows partial releases (0.2 ships 1-3).
 4. **`smaug new-toolset`,** after C2 (plain-function tools), and the
    `create-smaug-toolset` update.
 5. **`smaug dry-run`.**
-6. **Skill pass:** the journey map is complete; no skill asks about expert
-   overrides; each skill ends with a `--json` check rather than a guess.
-7. **Docs reorganized by journey,** with the expert reference moved out.
+6. **Skill pass:** the journey map is complete; the setup skills don't raise
+   `optimizer:` overrides unprompted; each skill ends with a `--json` check
+   rather than a guess.
+7. **Docs reorganized by journey,** with a complete manual configuration
+   reference alongside.
 8. **The usability study** (Verification).
 
 ## Verification
@@ -193,5 +208,7 @@ decision, and update the index in `00_overview.md`.
 - Every journey J1-J9 has a skill, a CLI command, a docs page and an
   acceptance test.
 - A user outside the SMAUG repo can install and use the skills.
-- No skill asks about expert overrides.
+- The setup skills don't raise `optimizer:` overrides unprompted.
+- A manual-only walkthrough (no agent) gets from install to results on the toy
+  problem, using only the docs, the `examples/` and the CLI.
 - The fresh-user study meets its targets, or its findings are filed as work.

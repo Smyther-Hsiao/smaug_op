@@ -47,11 +47,23 @@ goal. Concretely, it must be obvious how to:
 4. check the setup before spending compute;
 5. run, monitor, analyze, diagnose and resume.
 
-Decisions about optimization internals are almost invisible to the user. The
-user describes *the problem* (parameters, objectives, budget, resources) and
-SMAUG decides *the method*. Stage 10 (`10_skills_first_onboarding.md`) owns
-this goal directly. The other stages must not add user-facing complexity
-without going through contract K5 (see "Parallel tracks").
+**Two first-class interfaces.**
+- **Agent conversation (expected and most common):** the skills interview the
+  user, write the YAML files, run the CLI, and explain the results.
+- **Manual (optional, fully supported):** the user writes their own toolpack,
+  run spec and resume override YAML, and drives SMAUG from the CLI. This
+  includes the `optimizer:` overrides in the run spec, exactly as today.
+
+Both interfaces produce and consume **the same files and commands.** Anything
+the agent can do, a user can do by hand, and vice versa. The docs and tests
+cover both.
+
+Users describe *the problem* (parameters, objectives, budget, resources) and
+SMAUG chooses *the method* by default. Neither interface requires any
+decisions about optimization internals, though manual users can make them
+through the run spec. Stage 10 (`10_skills_first_onboarding.md`) owns this
+goal. The other stages must not add user-facing complexity without going
+through contract K5 (see "Parallel tracks").
 
 ## Principles (non-negotiable across all stages)
 
@@ -59,16 +71,23 @@ without going through contract K5 (see "Parallel tracks").
   ASCII: JSON, YAML, CSV or a log file. SMAUG's own files are the **source of
   truth**. Any third-party engine state (for example an Ax experiment) is
   *derived* from them and can be rebuilt; it is never the only copy.
-- **P2. One BO policy, and no tuning in the user's path.** SMAUG ships one
-  fixed method for each problem class, chosen automatically from the problem's
-  shape (for example multi-objective or not). The existing `optimizer:`
-  numerical settings become **expert overrides**: documented in an expert
-  reference, never asked about by the skills, and changed only when
-  `smaug diagnose` recommends it, with the `smaug-bo-health` skill applying
-  the change through a resume. New features such as feasibility learning add
-  **no** user-facing method settings. New problem definitions (objective
-  directions, optional thresholds) are asked about in plain language by the
-  skills.
+- **P2. One BO policy, and no tuning required.** SMAUG ships one fixed method
+  for each problem class, chosen automatically from the problem's shape (for
+  example multi-objective or not). The defaults are meant to be right without
+  any tuning.
+  - **The `optimizer:` block stays in the run spec, as today**, as optional
+    **optimizer overrides**: documented in the run-spec reference, validated,
+    deep-merged on resume, and settable by hand from the CLI path.
+  - **The agent path doesn't steer users toward them.** The setup skill
+    doesn't raise them. `smaug-bo-health` proposes a change only when
+    `smaug diagnose` recommends one, and applies it through a resume. Any
+    skill sets an override if the user asks for one.
+  - **New features keep to the same pattern:** they work automatically, and
+    add at most a small, documented override in the `optimizer:` block (for
+    example `optimizer.feasibility.enabled`). They never add a choice of
+    method.
+  - **New problem definitions** (objective directions, optional thresholds)
+    are plain run-spec keys. The skills ask about them in plain language.
 - **P3. Build on giants, inside SMAUG's boundary.** We use Ax and BoTorch for
   modeling and candidate generation, and Flux and SLURM for scheduling. SMAUG
   keeps ownership of the run lifecycle, the files, the tool contract and the
@@ -81,12 +100,17 @@ without going through contract K5 (see "Parallel tracks").
   lifecycle adds tests that inject faults: stops, signals, kills and races.
   Each stage is also checked on 2-CPU Linux, where race conditions have shown
   up that macOS hides.
-- **P6. Skills first.** Most users interact through an agent conversation
-  using SMAUG's skills. The CLI and the YAML files remain the documented layer
-  underneath: skills generate and run them, and nothing works *only* through
-  a skill. Every CLI command a skill relies on gives deterministic,
-  machine-readable output (`--json`), so agents parse results instead of
-  guessing.
+- **P6. Agent-first, manual fully supported.** The agent conversation is the
+  expected way most people use SMAUG, and the onboarding work optimizes for
+  it. The manual interface (YAML files plus the CLI) is a first-class,
+  documented and tested interface, not an internal detail:
+  - nothing works *only* through a skill;
+  - every run-spec, toolpack, resume and submit-config key is documented;
+  - `examples/` holds runnable manual configurations.
+
+  Every CLI command a skill relies on gives deterministic, machine-readable
+  output (`--json`), so agents parse results instead of guessing. The same
+  commands print readable text for people.
 
 ## Stages
 
@@ -190,7 +214,7 @@ stages.
 | 0.2 | C1, C2, plus the first C3 pieces (`smaug validate`, skill install) | Additive. Old `@tool` toolpacks still load. |
 | 0.3 | B1 and B2 (feasibility learning on the current pipeline) | On automatically, with no user settings. Old runs resume. |
 | 0.4 | A1 and A2 (new core, Flux) | Internal restructuring. CLI, files and configs unchanged. |
-| 0.5 | B4 and B5 (Ax engine, if G1 is go) | Same results. The expert overrides are mapped or deprecated. |
+| 0.5 | B4 and B5 (Ax engine, if G1 is go) | Same results. Each `optimizer:` override is mapped, or deprecated with a notice. |
 | 0.6 | B3 and B6 (multi-objective) | Multiple objectives in run specs. |
 | 1.0 | Everything above, plus C3/C4 complete and used in practice | Stable file formats and settings list. |
 
@@ -222,7 +246,7 @@ for the project owner". When a question is decided, update both places.
 | OQ-00.1 | `00_overview.md` | Are principles P1-P6 right as written (especially P2)? | OPEN |
 | OQ-00.2 | `00_overview.md` | Version sequence; Flux before the Ax engine? | OPEN |
 | OQ-00.3 | `00_overview.md` | Assign tracks as suggested (constraints developer on B)? | OPEN |
-| OQ-00.4 | `00_overview.md` | Keep `optimizer:` as documented expert overrides, or hide it? | OPEN |
+| OQ-00.4 | `00_overview.md` | Keep `optimizer:` user-editable, or hide it? | DECIDED 2026-12-20: keep, via the run spec |
 | OQ-01.1 | `01_positioning_and_packaging.md` | Make `langchain-core` optional in stage 1 or stage 2? | OPEN |
 | OQ-02.1 | `02_plain_callable_tools.md` | Support LangChain tools indefinitely, or deprecate them? | OPEN |
 | OQ-02.2 | `02_plain_callable_tools.md` | Support `async def` tool functions later? | OPEN |
@@ -236,7 +260,7 @@ for the project owner". When a question is decided, update both places.
 | OQ-06.1 | `06_ax_engine_integration.md` | Add `best_predicted` to `status.json`? | OPEN |
 | OQ-06.2 | `06_ax_engine_integration.md` | How long to keep the legacy engine? | OPEN |
 | OQ-07.1 | `07_binary_feasibility_constraints.md` | Three feasibility stages, or the brief's two? | OPEN |
-| OQ-07.2 | `07_binary_feasibility_constraints.md` | Keep the single expert off switch for feasibility? | OPEN |
+| OQ-07.2 | `07_binary_feasibility_constraints.md` | Keep the `optimizer.feasibility.enabled` override? | OPEN |
 | OQ-07.3 | `07_binary_feasibility_constraints.md` | Defer the hard feasibility threshold? | OPEN |
 | OQ-07.4 | `07_binary_feasibility_constraints.md` | Status and location of the existing constraints code? | OPEN |
 | OQ-08.1 | `08_multi_objective.md` | Partial metrics: all-or-nothing, or per objective? | OPEN |
@@ -255,8 +279,8 @@ it's answered, change **OPEN** to **DECIDED YYYY-MM-DD**, fill in the
 decision, and update the index in `00_overview.md`.
 
 - **OQ-00.1 [OPEN]** Are principles P1-P6 right as written, especially P2 (no
-  tuning in the user's path; `optimizer:` settings as expert overrides) and P6
-  (skills first)?
+  tuning required; `optimizer:` overrides stay in the run spec) and P6
+  (agent-first, manual fully supported)?
   - *Recommendation:* Yes. They match SMAUG's original design.
   - *Decision:* _(unanswered)_
 - **OQ-00.2 [OPEN]** Is the suggested version sequence (0.2-0.6, then 1.0) acceptable,
@@ -269,12 +293,12 @@ decision, and update the index in `00_overview.md`.
   - *Recommendation:* Yes. It keeps the constraints work going with no
     restart.
   - *Decision:* _(unanswered)_
-- **OQ-00.4 [OPEN]** Should the `optimizer:` settings stay user-editable as
-  documented expert overrides, or be hidden completely (internal only)?
-  - *Recommendation:* Keep them as documented expert overrides, never asked
-    about by skills, and changed only on a `diagnose` recommendation.
-  - *Decision:* _(unanswered)_
-
+- **OQ-00.4 [DECIDED 2026-12-20]** Should the `optimizer:` settings stay
+  user-editable, or be hidden?
+  - *Decision:* They stay exposed through the run spec, as today, for users
+    who drive SMAUG manually with their own run-spec, toolpack and resume YAML
+    from the CLI. The manual interface is optional; agent interaction through
+    the skills is the expected, common interface.
 ## External facts: verification log
 
 The first draft was written without web access, and claims about Ax, BoTorch

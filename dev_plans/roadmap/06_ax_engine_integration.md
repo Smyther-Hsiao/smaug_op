@@ -73,10 +73,13 @@ choices are not exposed to users.
 
 ### Mapping the configuration
 
-The `optimizer:` fields are **expert overrides** (P2, and K5 in stage 10):
-users and skills don't set them in normal use. They are changed only when
-`smaug diagnose` recommends it. A table (filled in from spike Q3) maps every
-field onto `AxPolicy`. A field that can't map is accepted for one release,
+The `optimizer:` fields are the run spec's **optimizer overrides** (P2, and K5
+in stage 10). Manual users may set them by hand, and the agent path proposes
+them only on a `diagnose` recommendation or a user's request. Because manual
+users depend on them directly, **every field keeps working, or gets an
+explicit deprecation**: a table (filled in from spike Q3) maps every field
+onto `AxPolicy`. Each field gets a manual-path test: a run spec that sets it,
+run through the CLI. A field that can't map is accepted for one release,
 with a deprecation warning in `events.log` and on stderr, and is then removed.
 Each diagnostic in `bo_health` that recommended a removed field is updated to
 recommend its replacement, or a plain action such as "add initial points by

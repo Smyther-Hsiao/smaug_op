@@ -31,9 +31,13 @@ Each release (0.2 to 0.6) closes only when every item is done:
       the all-comments `module_loads:` example noted in Dec 2026.
 - [ ] **Onboarding (stage 10).** The skill acceptance test for every journey
       passes. The packaged skills match the release (`smaug doctor` reports
-      none stale). No skill asks about expert overrides. Every new
-      user-facing key is in the K5 settings list, marked *problem* or
-      *expert override*, with track C's sign-off.
+      none stale). The setup skills don't raise `optimizer:` overrides
+      unprompted. Every new user-facing key is in the K5 settings list,
+      marked *problem* or *optimizer override*, with track C's sign-off.
+- [ ] **Manual interface.** Every `examples/` configuration runs from the CLI
+      with no agent. Every run-spec, toolpack, resume and submit-config key
+      (including `optimizer:`) is documented. Any key that changed meaning has
+      a manual-path test and a migration note.
 - [ ] **Diagnostics.** `smaug diagnose` covers the new behavior, and each new
       diagnostic recommends a specific setting or action.
 - [ ] **Docs.** `docs/ecosystem.md` is still accurate. The docs build passes

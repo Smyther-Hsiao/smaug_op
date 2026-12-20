@@ -75,17 +75,20 @@ no failures behaves **exactly** as today.
 
 ## Settings (user-experience goal, P2)
 
-- **No user-facing settings.** Feasibility learning switches on by itself
-  once a stage has enough labeled examples, including at least one failure.
-  The skills never ask about it.
+- **On by default, with nothing to configure.** Feasibility learning switches
+  on by itself once a stage has enough labeled examples, including at least one
+  failure. The setup skill doesn't raise it.
 - **Internal constants,** in `src/smaug/feasibility/constants.py`: the
   probability floor, the minimum training points, the classifier steps,
   learning rate and inducing points, warm start, and the per-stage exponents.
   The values follow the brief, and are changed only by developers with
   benchmark evidence.
-- **One expert override:** `optimizer.feasibility.enabled: false`, for
-  troubleshooting only. It's documented in the expert reference and
-  recommended only by `smaug diagnose` (diagnostic H). Recorded in contract K5.
+- **One optimizer override in the run spec:**
+  `optimizer.feasibility.enabled: false`. Manual users can set it in their run
+  spec, like the other `optimizer:` overrides. It's documented in the run-spec
+  reference, deep-merged on resume, and recorded in contract K5. On the agent
+  path, `smaug-bo-health` proposes it when diagnostic H recommends it, or when
+  the user asks.
 
 ## Plain-text state (P1)
 
@@ -148,7 +151,7 @@ acquisition function", and B6 re-tests it.
   - add diagnostic **H**, a calibration check comparing predicted feasibility
     with the outcomes of later trials. It recommends an action in plain
     language: more exploration through a resume, or, as a last resort, the
-    expert off switch.
+    `optimizer.feasibility.enabled: false` override.
 - **Skills:** `smaug-bo-health` and `smaug-run-analysis` explain these in
   plain terms, for example: "SMAUG has learned that the setup step tends to
   fail when x1 is large, and is steering away from it."
@@ -169,7 +172,7 @@ acquisition function", and B6 re-tests it.
 
 These are the brief's "expected initial limitations": calibration with little
 data, stages trained independently, `q=1` only, and no guarantee of safety.
-All are documented in the expert reference.
+All are documented in `docs/surrogate_model.md`.
 
 ## Open questions for the project owner
 
@@ -182,11 +185,11 @@ decision, and update the index in `00_overview.md`.
   - *Recommendation:* Three, because SMAUG already records `SIMULATION_FAIL`
     separately.
   - *Decision:* _(unanswered)_
-- **OQ-07.2 [OPEN]** Should the one expert override
-  (`optimizer.feasibility.enabled: false`) exist, or should there be no switch
-  at all?
-  - *Recommendation:* Keep it, as a documented troubleshooting override that
-    only diagnostic H recommends.
+- **OQ-07.2 [OPEN]** Should the run-spec override
+  `optimizer.feasibility.enabled: false` exist, or should there be no switch at
+  all?
+  - *Recommendation:* Keep it. It follows the same pattern as the other
+    `optimizer:` overrides (decided in OQ-00.4).
   - *Decision:* _(unanswered)_
 - **OQ-07.3 [OPEN]** Should a hard feasibility threshold (the brief's "later"
   option) wait for a real request?
