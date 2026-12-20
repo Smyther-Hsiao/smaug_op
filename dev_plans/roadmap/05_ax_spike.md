@@ -1,5 +1,9 @@
 # Stage 5: Ax spike (decision gate G1)
 
+> **Work package C5** (track C, or the project owner; can start now). It is
+> investigation only, with no `src/` changes, so it runs alongside everything else. G1
+> must be decided before B4 starts. See `00_overview.md`, "Parallel tracks".
+
 ## Goal
 
 Find out, with working prototypes rather than documentation, whether Ax can be

@@ -6,6 +6,28 @@ Let a campaign optimize **several objectives at once** and report a Pareto
 front. SMAUG chooses one method; users don't pick scalarizations or
 acquisition variants.
 
+## How it's split across work packages (track B)
+
+- **B3, stage 8a: problem definition and files.** Independent of the engine;
+  can start once B1's contract K2 is merged. It covers the run-spec schema,
+  validation and resume rules; the postprocess contract; the registry, status
+  and CSV changes, with readers for both old and new versions; the
+  `smaug-optimization-setup` skill questions; and the K4 and K5 updates. No
+  candidate generation.
+- **B6, stage 8b: the method.** After B4 (or on `BoTorchPolicy` if G1 is
+  no-go): the model list, qLogNEHVI, the reference point, composition with
+  feasibility, diagnostics, and the benchmark.
+
+## How users experience it (the user-experience goal)
+
+The `smaug-optimization-setup` skill asks in plain language: "Are you
+optimizing one quantity or trading several off? For each one, is smaller or
+larger better? Is there a value beyond which you don't care?" It writes the
+`objectives:` block from the answers. Users are never asked about reference
+points, hypervolume or acquisition functions. Results are presented by
+`smaug-run-analysis` as "the best trade-offs found", with a table and the
+CSV.
+
 ## Problem definition (what users configure)
 
 The run spec gains an `objectives:` list. A single `goal:` keeps working
@@ -75,21 +97,25 @@ or setting objective weights. The `optimizer:` knobs (restarts, samples,
 
 ## Steps
 
-1. The run-spec schema, validation, and resume rules, with tests.
-2. The postprocess contract and the registry/status/CSV changes, with
-   readers for both the old and new versions (P4).
-3. The policy (in `AxPolicy`, or `BoTorchPolicy` if G1 is no-go): a model
-   list, qLogNEHVI, the reference point, and the feasibility composition.
-4. Diagnostics, `bo_health`, and the skills: `smaug-optimization-setup`
-   gains objectives; `smaug-run-analysis` and `smaug-bo-health` gain Pareto
-   reporting.
-5. Benchmark: BraninCurrin (2 objectives) and DTLZ2 with 3 objectives
-   (both in `botorch.test_functions.multi_objective` **(verified 2026-12-20, 0.18.1)**),
-   20 seeds. Track hypervolume
-   against Sobol-only and against a scalarized baseline that's run only in
-   the benchmark, never offered to users.
-6. Docs: a new `docs/multi_objective.md`, and an end-to-end toy example
-   (`examples/toy_moo_cli/`).
+**B3 (8a):**
+1. The run-spec schema, validation and resume rules, with tests.
+2. The postprocess contract and the registry, status and CSV changes, with
+   readers for the old and new versions (P4). Update `docs/file_formats.md`
+   (K4) and the settings list (K5).
+3. The skill questions in `smaug-optimization-setup`, and Pareto reporting in
+   `smaug-run-analysis`, working from the files alone.
+
+**B6 (8b):**
+4. The policy (in `AxPolicy`, or `BoTorchPolicy` if G1 is no-go): the model
+   list, qLogNEHVI, the reference point, and composition with feasibility.
+5. Diagnostics: per-objective A-G, plus diagnostic I in `bo_health` and in
+   `smaug-bo-health`.
+6. The benchmark: BraninCurrin (2 objectives) and DTLZ2 with 3 objectives
+   (both in `botorch.test_functions.multi_objective`, verified 2026-12-20 on
+   0.18.1), 20 seeds. Track hypervolume against Sobol-only, and against a
+   scalarized baseline that's run only in the benchmark.
+7. Docs: `docs/multi_objective.md`, and the end-to-end example
+   `examples/toy_moo_cli/`.
 
 ## Verification
 

@@ -34,17 +34,41 @@ optimization of expensive simulations**. Its specific value:
 6. **AI-assisted workflows.** Agent skills cover setup, submission, analysis and
    resume.
 
+## User-experience goal
+
+**A scientist goes from "I have a simulation" to a running, monitored campaign
+they can diagnose, mostly by talking to an agent that uses SMAUG's skills,
+without learning Bayesian optimization.** Every stage is judged against this
+goal. Concretely, it must be obvious how to:
+1. install SMAUG, the bridge and the agent skills;
+2. write tools that work with SMAUG, or wrap existing scripts as tools;
+3. connect those tools to SMAUG (the toolpack) and describe the problem (the
+   run spec);
+4. check the setup before spending compute;
+5. run, monitor, analyze, diagnose and resume.
+
+Decisions about optimization internals are almost invisible to the user. The
+user describes *the problem* (parameters, objectives, budget, resources) and
+SMAUG decides *the method*. Stage 10 (`10_skills_first_onboarding.md`) owns
+this goal directly. The other stages must not add user-facing complexity
+without going through contract K5 (see "Parallel tracks").
+
 ## Principles (non-negotiable across all stages)
 
 - **P1. Plain-text state only.** Every persisted artifact is human-readable
   ASCII: JSON, YAML, CSV or a log file. SMAUG's own files are the **source of
   truth**. Any third-party engine state (for example an Ax experiment) is
   *derived* from them and can be rebuilt; it is never the only copy.
-- **P2. One BO policy, not a menu.** SMAUG ships one fixed method for each
-  problem class. It chooses the method automatically from the problem's shape,
-  for example multi-objective or not. Only the numerical settings that exist
-  today stay exposed (the `optimizer:` block), plus whatever new problem
-  definitions need, such as objective directions or reference points.
+- **P2. One BO policy, and no tuning in the user's path.** SMAUG ships one
+  fixed method for each problem class, chosen automatically from the problem's
+  shape (for example multi-objective or not). The existing `optimizer:`
+  numerical settings become **expert overrides**: documented in an expert
+  reference, never asked about by the skills, and changed only when
+  `smaug diagnose` recommends it, with the `smaug-bo-health` skill applying
+  the change through a resume. New features such as feasibility learning add
+  **no** user-facing method settings. New problem definitions (objective
+  directions, optional thresholds) are asked about in plain language by the
+  skills.
 - **P3. Build on giants, inside SMAUG's boundary.** We use Ax and BoTorch for
   modeling and candidate generation, and Flux and SLURM for scheduling. SMAUG
   keeps ownership of the run lifecycle, the files, the tool contract and the
@@ -57,57 +81,118 @@ optimization of expensive simulations**. Its specific value:
   lifecycle adds tests that inject faults: stops, signals, kills and races.
   Each stage is also checked on 2-CPU Linux, where race conditions have shown
   up that macOS hides.
+- **P6. Skills first.** Most users interact through an agent conversation
+  using SMAUG's skills. The CLI and the YAML files remain the documented layer
+  underneath: skills generate and run them, and nothing works *only* through
+  a skill. Every CLI command a skill relies on gives deterministic,
+  machine-readable output (`--json`), so agents parse results instead of
+  guessing.
 
 ## Stages
 
-| # | Document | Summary | Depends on |
-|---|---|---|---|
-| 1 | `01_positioning_and_packaging.md` | A "where SMAUG fits" page, trimmed dependencies, a wider Python range | none |
-| 2 | `02_plain_callable_tools.md` | Tools can be plain Python functions; LangChain becomes optional | 1 |
-| 3 | `03_orchestration_core.md` | One event loop, an explicit job state machine, a fault-injection test harness | 2 |
-| 4 | `04_scheduler_backends_flux.md` | A scheduler backend interface, SLURM moved behind it, a new Flux backend | 3 |
-| 5 | `05_ax_spike.md` | **Decision gate**: show that Ax can meet P1 and P2 for single-objective, constraints and multi-objective | 1 (can run alongside 2-4) |
-| 6 | `06_ax_engine_integration.md` | Replace SMAUG's BO internals with an Ax/BoTorch engine at parity | 3, 5 |
-| 7 | `07_binary_feasibility_constraints.md` | Learn feasibility from failures (the unknown-constraints brief) | 6 |
-| 8 | `08_multi_objective.md` | Multi-objective optimization with one fixed method | 6 (after 7 is preferred) |
-| 9 | `09_diagnostics_skills_release.md` | Diagnostics, agent skills, docs, migration and release, for each version | ongoing, finished last |
+The stage documents describe *what* to build. The work is organized into
+*work packages* across three parallel tracks (next section). Stage numbers are
+for reference, not the order of work.
 
-Why this order:
-- Stages 1 and 2 are cheap, lower the barrier to adoption straight away, and
-  shrink the code that stage 3 has to restructure.
-- Stage 3 removes the class of bugs fixed in December 2026 (loop and thread
-  hopping, unshared state, leftover stop flags). It also gives stages 4 and 6
-  a clean core to plug into.
-- The Ax spike (stage 5) is independent of stages 2-4 and should start early,
-  because its result decides what the engine boundary in stage 3 has to
-  support.
-- Feasibility constraints (stage 7) come before multi-objective (stage 8)
-  because they are the higher priority, and because the feasibility weighting
-  must also work with multi-objective.
+| # | Document | Summary |
+|---|---|---|
+| 1 | `01_positioning_and_packaging.md` | A "where SMAUG fits" page, trimmed dependencies, Python 3.11+ |
+| 2 | `02_plain_callable_tools.md` | Tools can be plain Python functions; LangChain becomes optional |
+| 3 | `03_orchestration_core.md` | One event loop, a job state machine, fault-injection tests |
+| 4 | `04_scheduler_backends_flux.md` | A scheduler backend interface, SLURM behind it, plus Flux and a local backend |
+| 5 | `05_ax_spike.md` | **Decision gate G1:** can Ax meet P1 and P2? |
+| 6 | `06_ax_engine_integration.md` | An Ax/BoTorch engine behind SMAUG's policy, at parity |
+| 7 | `07_binary_feasibility_constraints.md` | Learning feasibility from failures. Split into 7a (engine-agnostic) and 7b (integration). |
+| 8 | `08_multi_objective.md` | Multi-objective optimization. Split into 8a (problem and files) and 8b (method). |
+| 9 | `09_diagnostics_skills_release.md` | The checklist for every release, and the 1.0 work |
+| 10 | `10_skills_first_onboarding.md` | User journeys, skills as the main interface, support commands for agents, skill distribution |
+
+## Parallel tracks
+
+There are three tracks, one per developer. Each track owns its files and its
+contracts, so the three can merge independently.
+
+| Track | Focus | Work packages, in order |
+|---|---|---|
+| **A: core and schedulers** | runtime reliability | **A1** stage 3: publish contract K1 *first*, then the harness, persistence, state machine and `Campaign`. **A2** stage 4 (Flux). |
+| **B: optimization** | what is learned and proposed | **B1** stage 7a, the engine-agnostic feasibility core (*the work already under way continues here*). **B2** stage 7b-1, wiring it into the current BoTorch pipeline (ships before Ax). **B3** stage 8a. **B4** stage 6 (Ax engine, after G1 and G2). **B5** stage 7b-2 (move the feasibility call into `AxPolicy`). **B6** stage 8b. |
+| **C: user experience** | learning curve | **C1** stage 1. **C2** stage 2. **C3** stage 10. **C4** stage 9 (continuous). **C5** stage 5, the Ax spike (investigation only, no `src/` changes; done early so G1 is decided before B4). |
+
+**Suggested assignment (OQ-00.3):** the developer already implementing the
+constraints brief takes track B, since their work becomes B1 and B2 with no
+restart. The other two take A and C. C5 (the spike) is time-boxed and could
+equally be done by the project owner.
+
+**What can start now, at the same time:** A1, B1, C1 and C5. There are no
+blocking dependencies between them.
+
+### Dependencies between work packages
+
+```text
+A1 (K1 published first) --> A2
+A1 (K1) ...........................> B4      (B4 also needs G1 and G2)
+B1 --> B2 --> (A1: moves along with the code into BoTorchPolicy) --> B5
+C5 (spike) --> G1 --> B4 --> B5, B6
+B3 --> B6
+C2 --> C3 (scaffolding uses plain-function tools)
+A2 --> C3 (`smaug doctor` reports the scheduler backend)
+```
+
+### Interface contracts (what makes parallel work safe)
+
+Each contract is a small, reviewed module or document. It is frozen once
+published and changed only by agreement between the tracks that use it.
+
+| ID | Contract | Owner | Consumers |
+|---|---|---|---|
+| K1 | `OptimizerPolicy` and `CampaignSnapshot` (`core/policy_api.py`): plain data in, candidates out | A | B |
+| K2 | Feasibility API (`src/smaug/feasibility/`): `EvaluationRecord`, `build_training_sets`, `fit_feasibility_models`, `feasibility_weighted_acquisition(base_acqf, models)`. Pure BoTorch, independent of the engine. | B | both policies (current and Ax) |
+| K3 | `ToolAdapter` (stage 2) | C | A |
+| K4 | `docs/file_formats.md`: every change to a run-directory file schema updates it in the same PR | C | all |
+| K5 | **The user-facing settings list**: every key a user (or a skill) may write in a toolpack, run spec or submit config. Adding a key needs track C's review against the user-experience goal. | C | all |
+| K6 | `SchedulerBackend` (stage 4) | A | C (`doctor`, skills) |
+
+### Rules for working in parallel
+
+- **Contracts before code.** A1 starts by merging K1 alone, as stub
+  interfaces with type-checked examples. B1 starts by merging K2 the same way.
+- **Shared-file hot spot: `agents/async_simoptagent.py`.** Track A is taking
+  it apart in stage 3. Track B adds **no logic** there. B2's integration is a
+  single, flag-guarded call site of about 10 lines around the acquisition
+  function, and all feasibility code lives in `src/smaug/feasibility/`. When
+  A1 moves the BO code into `BoTorchPolicy`, that call site moves with it.
+- **Short-lived branches** off `main` (no more than about a week), PRs into
+  `lanl/smaug` with required CI, and one reviewer from another track for any
+  PR that touches a contract.
+- **A weekly 15-minute sync** to review contract changes and the open
+  questions index.
 
 ## Decision gates
 
-- **G1, after stage 5 (the Ax spike): go or no-go on Ax as the engine.** The
+- **G1, after C5 (the Ax spike): go or no-go on Ax as the engine.** The
   criteria are in `05_ax_spike.md`. Possible outcomes:
-  - **Go:** stage 6 as written.
-  - **Partial:** use Ax only for some pieces, for example multi-objective
-    utilities and generation nodes, and keep SMAUG's own BoTorch pipeline
-    elsewhere.
-  - **No-go:** keep SMAUG's BoTorch pipeline, and implement stages 7 and 8
-    directly on BoTorch. The briefs are written to allow that.
-- **G2, after stage 3: is the new core stable?** All fault-injection scenarios
-  pass, repeatedly, on 2-CPU Linux before stage 4 or 6 build on it.
+  - **Go:** B4 as written, and B5/B6 on `AxPolicy`.
+  - **Partial:** use Ax for some pieces only.
+  - **No-go:** B5 and B6 stay on `BoTorchPolicy`.
+
+  **Track B's feasibility work (B1, B2) doesn't depend on G1**, because K2 is
+  engine-agnostic.
+- **G2, after A1: is the new core stable?** All fault-injection scenarios pass
+  repeatedly on 2-CPU Linux before A2 or B4 build on it.
 
 ## Suggested versions
 
+Versions are released as work packages finish. They don't wait for whole
+stages.
+
 | Version | Contents | Compatibility |
 |---|---|---|
-| 0.2 | Stages 1-2 | Additive. Old `@tool` toolpacks still load. |
-| 0.3 | Stages 3-4 | Internal restructuring. CLI, files and configs unchanged. Flux added. |
-| 0.4 | Stage 6 | Same results contract. `optimizer:` knobs mapped or deprecated, with notices. |
-| 0.5 | Stage 7 | New optional `feasibility:` block. Old runs resume. |
-| 0.6 | Stage 8 | Multiple objectives in run specs. |
-| 1.0 | All of the above, after real-world use | Stable file formats, documented. |
+| 0.2 | C1, C2, plus the first C3 pieces (`smaug validate`, skill install) | Additive. Old `@tool` toolpacks still load. |
+| 0.3 | B1 and B2 (feasibility learning on the current pipeline) | On automatically, with no user settings. Old runs resume. |
+| 0.4 | A1 and A2 (new core, Flux) | Internal restructuring. CLI, files and configs unchanged. |
+| 0.5 | B4 and B5 (Ax engine, if G1 is go) | Same results. The expert overrides are mapped or deprecated. |
+| 0.6 | B3 and B6 (multi-objective) | Multiple objectives in run specs. |
+| 1.0 | Everything above, plus C3/C4 complete and used in practice | Stable file formats and settings list. |
 
 ## Conventions for each stage document
 
@@ -134,8 +219,10 @@ for the project owner". When a question is decided, update both places.
 
 | ID | Document | Question | Status |
 |---|---|---|---|
-| OQ-00.1 | `00_overview.md` | Are principles P1-P5 right as written (especially P2)? | OPEN |
+| OQ-00.1 | `00_overview.md` | Are principles P1-P6 right as written (especially P2)? | OPEN |
 | OQ-00.2 | `00_overview.md` | Version sequence; Flux before the Ax engine? | OPEN |
+| OQ-00.3 | `00_overview.md` | Assign tracks as suggested (constraints developer on B)? | OPEN |
+| OQ-00.4 | `00_overview.md` | Keep `optimizer:` as documented expert overrides, or hide it? | OPEN |
 | OQ-01.1 | `01_positioning_and_packaging.md` | Make `langchain-core` optional in stage 1 or stage 2? | OPEN |
 | OQ-02.1 | `02_plain_callable_tools.md` | Support LangChain tools indefinitely, or deprecate them? | OPEN |
 | OQ-02.2 | `02_plain_callable_tools.md` | Support `async def` tool functions later? | OPEN |
@@ -149,13 +236,17 @@ for the project owner". When a question is decided, update both places.
 | OQ-06.1 | `06_ax_engine_integration.md` | Add `best_predicted` to `status.json`? | OPEN |
 | OQ-06.2 | `06_ax_engine_integration.md` | How long to keep the legacy engine? | OPEN |
 | OQ-07.1 | `07_binary_feasibility_constraints.md` | Three feasibility stages, or the brief's two? | OPEN |
-| OQ-07.2 | `07_binary_feasibility_constraints.md` | Settings under `optimizer.feasibility`, or top level? | OPEN |
+| OQ-07.2 | `07_binary_feasibility_constraints.md` | Keep the single expert off switch for feasibility? | OPEN |
 | OQ-07.3 | `07_binary_feasibility_constraints.md` | Defer the hard feasibility threshold? | OPEN |
+| OQ-07.4 | `07_binary_feasibility_constraints.md` | Status and location of the existing constraints code? | OPEN |
 | OQ-08.1 | `08_multi_objective.md` | Partial metrics: all-or-nothing, or per objective? | OPEN |
 | OQ-08.2 | `08_multi_objective.md` | Plan constraints on measured outputs as a later stage? | OPEN |
 | OQ-08.3 | `08_multi_objective.md` | Keep the 4-objective cap? | OPEN |
 | OQ-09.1 | `09_diagnostics_skills_release.md` | JOSS paper in scope? Corresponding author? | OPEN |
 | OQ-09.2 | `09_diagnostics_skills_release.md` | Which real campaigns can be public case studies? | OPEN |
+| OQ-10.1 | `10_skills_first_onboarding.md` | Which agent harnesses to support first? | OPEN |
+| OQ-10.2 | `10_skills_first_onboarding.md` | `smaug skills install`: project or user scope by default? | OPEN |
+| OQ-10.3 | `10_skills_first_onboarding.md` | Who takes part in the fresh-user study? | OPEN |
 
 ## Open questions for the project owner
 
@@ -163,13 +254,25 @@ Status key: **OPEN** means the question is waiting on the project owner. When
 it's answered, change **OPEN** to **DECIDED YYYY-MM-DD**, fill in the
 decision, and update the index in `00_overview.md`.
 
-- **OQ-00.1 [OPEN]** Are principles P1-P5 right as written, especially P2 (only today's
-  numerical `optimizer:` knobs stay exposed)?
+- **OQ-00.1 [OPEN]** Are principles P1-P6 right as written, especially P2 (no
+  tuning in the user's path; `optimizer:` settings as expert overrides) and P6
+  (skills first)?
   - *Recommendation:* Yes. They match SMAUG's original design.
   - *Decision:* _(unanswered)_
 - **OQ-00.2 [OPEN]** Is the suggested version sequence (0.2-0.6, then 1.0) acceptable,
   and should Flux (stage 4) ship before the Ax engine (stage 6)?
   - *Recommendation:* Yes, both. Flux depends only on stage 3.
+  - *Decision:* _(unanswered)_
+- **OQ-00.3 [OPEN]** Should the three tracks be assigned as suggested (the
+  constraints developer on track B; the other two developers on tracks A and
+  C; the spike, C5, by track C or the project owner)?
+  - *Recommendation:* Yes. It keeps the constraints work going with no
+    restart.
+  - *Decision:* _(unanswered)_
+- **OQ-00.4 [OPEN]** Should the `optimizer:` settings stay user-editable as
+  documented expert overrides, or be hidden completely (internal only)?
+  - *Recommendation:* Keep them as documented expert overrides, never asked
+    about by skills, and changed only on a `diagnose` recommendation.
   - *Decision:* _(unanswered)_
 
 ## External facts: verification log

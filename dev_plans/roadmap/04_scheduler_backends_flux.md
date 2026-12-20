@@ -1,5 +1,8 @@
 # Stage 4: scheduler backends and Flux support
 
+> **Work package A2** (track A, after A1). Owns contract K6 (`SchedulerBackend`), which
+> `smaug doctor` (stage 10) consumes. See `00_overview.md`, "Parallel tracks".
+
 ## Goal
 
 Put every scheduler-specific behavior behind one `SchedulerBackend` interface.

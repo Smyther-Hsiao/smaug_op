@@ -1,5 +1,9 @@
 # Stage 2: plain-callable tools (LangChain optional)
 
+> **Work package C2** (track C). Owns contract K3 (`ToolAdapter`), which track A
+> consumes in stage 3. The scaffolding command `smaug new-toolset` that builds on it is
+> in stage 10. See `00_overview.md`, "Parallel tracks".
+
 ## Goal
 
 Let users write SMAUG tools (setup, submit, status, postprocess, cancel) as

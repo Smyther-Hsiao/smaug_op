@@ -1,5 +1,8 @@
 # Stage 3: streamlined orchestration core
 
+> **Work package A1** (track A, can start now). Owns contract K1. See `00_overview.md`,
+> "Parallel tracks".
+
 ## Goal
 
 Replace today's mix of event loops and threads with **one event loop that owns
@@ -155,6 +158,11 @@ boundary stage 6 implements with Ax.
 
 ## Steps
 
+0. **Publish contract K1 first,** as its own small PR: `core/policy_api.py`
+   with the `OptimizerPolicy` protocol and the `CampaignSnapshot` dataclasses
+   (types and docstrings only, no behavior), reviewed by track B. Track B builds
+   against it from then on. Also note that track B's feasibility call site
+   (B2) in `_propose_one` must move with the BO code in step 4.
 1. **Harness first, on the current code.** Write the scenario catalogue
    against today's runner, and confirm the Bug 4-7 fixes. This fixes the
    expected behavior before the refactor.

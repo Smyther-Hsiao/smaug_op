@@ -1,5 +1,8 @@
 # Stage 9: diagnostics, agent skills, docs, migration and release
 
+> **Work package C4** (track C, continuous). Owns contract K4 (`docs/file_formats.md`).
+> See `00_overview.md`, "Parallel tracks".
+
 ## Goal
 
 Keep the parts that make SMAUG distinctive (diagnostics, agent skills, plain
@@ -26,6 +29,11 @@ Each release (0.2 to 0.6) closes only when every item is done:
       `smaug-resume-run`, `create-smaug-toolset`, `smaug-bridge-setup`.
       `agents/skills/shared/reference/` is checked against the code, including
       the all-comments `module_loads:` example noted in Dec 2026.
+- [ ] **Onboarding (stage 10).** The skill acceptance test for every journey
+      passes. The packaged skills match the release (`smaug doctor` reports
+      none stale). No skill asks about expert overrides. Every new
+      user-facing key is in the K5 settings list, marked *problem* or
+      *expert override*, with track C's sign-off.
 - [ ] **Diagnostics.** `smaug diagnose` covers the new behavior, and each new
       diagnostic recommends a specific setting or action.
 - [ ] **Docs.** `docs/ecosystem.md` is still accurate. The docs build passes

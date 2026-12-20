@@ -1,5 +1,8 @@
 # Stage 6: an Ax/BoTorch engine behind SMAUG's policy
 
+> **Work package B4** (track B, after G1 and G2). It implements contract K1. See
+> `00_overview.md`, "Parallel tracks".
+
 **Precondition:** gate G1 is "go" or "partial". Update this document from the
 spike report (`05_ax_spike_report.md`) before starting. The Ax API *names*
 used here exist in Ax 1.3.1 and its main branch **(verified 2026-12-20, source and
@@ -70,10 +73,15 @@ choices are not exposed to users.
 
 ### Mapping the configuration
 
-A table (filled in from spike Q3) maps every `optimizer:` field onto
-`AxPolicy`. A field that can't map is accepted for one release, with a
-deprecation warning in `events.log` and on stderr, and is then removed. The
-`OptimizerConfig` validation stays SMAUG's own, with the same error messages.
+The `optimizer:` fields are **expert overrides** (P2, and K5 in stage 10):
+users and skills don't set them in normal use. They are changed only when
+`smaug diagnose` recommends it. A table (filled in from spike Q3) maps every
+field onto `AxPolicy`. A field that can't map is accepted for one release,
+with a deprecation warning in `events.log` and on stderr, and is then removed.
+Each diagnostic in `bo_health` that recommended a removed field is updated to
+recommend its replacement, or a plain action such as "add initial points by
+resuming". The `OptimizerConfig` validation stays SMAUG's own, with the same
+error messages.
 
 ### Diagnostics
 

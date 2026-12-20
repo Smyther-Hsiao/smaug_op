@@ -1,5 +1,7 @@
 # Stage 1: positioning and packaging
 
+> **Work package C1** (track C, can start now). See `00_overview.md`, "Parallel tracks".
+
 ## Goal
 
 Make SMAUG easy to justify and easy to install:
