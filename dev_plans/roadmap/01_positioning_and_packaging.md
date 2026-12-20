@@ -38,7 +38,8 @@ Out of scope: any change to behavior.
 The page contains:
 - A one-paragraph statement of the niche, taken from `00_overview.md`.
 - A comparison table (to be verified against current versions) covering:
-  - Ax and its Scheduler/Orchestrator;
+  - Ax and its `Orchestrator` (the closed-loop component formerly called
+    `Scheduler`; driven through `IRunner`/`IMetric` and `Client.run_trials`);
   - DeepHyper;
   - libEnsemble;
   - Dakota;
@@ -83,8 +84,10 @@ CI keeps installing `.[test]`. The lint step needs `ruff`, so CI installs
 
 ### 3. Python range
 
-- Set `requires-python = ">=3.11"`, provided `botorch`, `gpytorch` and `torch`
-  support it **(verify their minimum versions)**.
+- Set `requires-python = ">=3.11"`. This matches the dependencies'
+  minimums **(verified 2026-12-20, PyPI):** ax-platform 1.3.1, botorch 0.18.1
+  and torch 2.16.0 all require `>=3.11`, and gpytorch 1.15.2 requires
+  `>=3.10`. torch 2.16.0 ships wheels for CPython 3.11-3.15.
 - Check that nothing in `src/` needs 3.12 or 3.13 syntax: no PEP 695 `type`
   aliases, no 3.12-only typing features. Ruff's `UP` rules run with
   `target-version` set to the lowest supported version.

@@ -20,7 +20,8 @@ SMAUG already uses BoTorch (`SingleTaskGP`, `qLogNoisyExpectedImprovement`,
 acquisition SMAUG would use (`qLogNoisyExpectedHypervolumeImprovement`) and
 Pareto utilities. So the question is **not** "Ax or nothing". It is what Ax's
 layer adds that we would otherwise build and maintain ourselves. The
-candidates, all **(verify)**:
+candidates below are documented Ax features. Whether they work for SMAUG's
+case is exactly what the spike tests:
 - **Search spaces:** mixed integer and categorical handling, log-scale
   parameters and parameter constraints. Today SMAUG's `_SpaceCodec` rounds
   integers and categorical values after optimizing over a continuous box.
@@ -36,9 +37,13 @@ candidates, all **(verify)**:
   wouldn't have to.
 
 What we would give up or have to work around:
-- **Dependency weight.** Ax pulls in pandas, plotly, sympy and others
-  **(verify)**, which cuts against stage 1's trimming.
-- **Version coupling.** Ax pins BoTorch versions.
+- **Dependency weight.** ax-platform 1.3.1 requires `botorch[pymoo]`,
+  `jinja2`, `pandas`, `scipy`, `scikit-learn`, `ipywidgets`, `plotly`,
+  `pyre-extensions`, `sympy`, `markdown` and `graphviz` **(verified 2026-12-20, PyPI)**.
+  That cuts against stage 1's trimming.
+- **Version coupling.** Ax pins BoTorch tightly: ax-platform 1.3.1 requires
+  `botorch>=0.18.1,<0.18.2` **(verified 2026-12-20)**. SMAUG's `.venv` currently
+  has botorch 0.18.1.
 - **Ax's own state model:** experiments, trials and generation strategies.
   SMAUG must keep that from becoming the authoritative state.
 
@@ -50,7 +55,7 @@ and a written finding.
 | # | Question | Pass criterion |
 |---|---|---|
 | Q1 | **Plain-text state.** Can an Ax experiment be **rebuilt deterministically from SMAUG's records** (`job_registry.json`, run spec) on every resume, so that no Ax state needs to persist? Ax's JSON export can still be kept as an optional debug snapshot. | Rebuilding, then asking for the next candidate, gives the same candidate (fixed seeds, within tolerance) as an uninterrupted session. No SQL or storage backend needed. |
-| Q2 | **Fixed policy.** Can we pin one generation strategy: scrambled, seeded Sobol for `init_batch_size`, then BoTorch with an RBF-ARD `SingleTaskGP` and qLogNEI? This would use Ax's modular BoTorch generator and surrogate specs **(verify the current API names)**. | The strategy is built in SMAUG code. No Ax automatic model selection is used. |
+| Q2 | **Fixed policy.** Can we pin one generation strategy: scrambled, seeded Sobol for `init_batch_size`, then BoTorch with an RBF-ARD `SingleTaskGP` and qLogNEI? This would use Ax's modular BoTorch generator and surrogate specs. The names exist in Ax's `modular_botorch` tutorial on main **(verified 2026-12-20)**: `GenerationStrategy`, `GenerationNode`, `GeneratorSpec(generator_enum=Generators.BOTORCH_MODULAR)`, `SurrogateSpec`/`ModelConfig` (`covar_module_class`, `covar_module_options`), `botorch_acqf_class`, `acquisition_options`, `optimizer_kwargs`, `MinTrials`, and `Client.set_generation_strategy`. | The strategy is built in SMAUG code. No Ax automatic model selection is used. |
 | Q3 | **Today's knobs.** Can every `optimizer:` field map onto it? `num_restarts`, `raw_samples`, `batch_limit`, `maxiter`, `mc_samples`, `prune_baseline`, `cache_root`, `noise_floor`, `initial_noise`, `cholesky_jitter`, `cholesky_max_tries`, `lengthscale_prior` (median/confidence or loc/scale) and `sobol.scramble`/`seed`. | Each field either maps, with a test, or gets a documented deprecation. The `gpytorch.settings` knobs can be applied by wrapping candidate generation in a context manager. |
 | Q4 | **Async pending points.** With one candidate at a time and `RUNNING` trials marked pending, does Ax pass them as `X_pending`, so it doesn't propose duplicates? | Matches today's pending-aware behavior on the toy problem. No duplicate candidates. |
 | Q5 | **Failures and feasibility hook.** Failed trials stay out of the objective model, as today. Can a **SMAUG-owned** feasibility weighting (stage 7: classifiers trained by SMAUG, log-domain weighting with `q=1`) be plugged into Ax's candidate generation, for example as a custom acquisition class or wrapper? | A prototype on a toy problem with a known infeasible region shows fewer proposals there, and the log-domain weighting is checked numerically. |

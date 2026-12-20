@@ -40,7 +40,7 @@ objectives:
 |---|---|
 | Surrogate | One independent `SingleTaskGP` per objective (a model list), each with the same RBF-ARD kernel, lengthscale prior, and noise and jitter settings as the single-objective policy |
 | Acquisition | **qLogNEHVI** (`qLogNoisyExpectedHypervolumeImprovement`), `q=1`, with pending points from running trials. The stage 7 feasibility weighting is applied in the log domain, as for qLogNEI. |
-| Reference point | The user's `threshold`s where given. Otherwise inferred from the observed data **(Ax's inference if G1 is go, else BoTorch's `infer_reference_point` (verify))**. Every inferred value is recorded in `bo_diagnostics.json` so the method stays transparent. |
+| Reference point | The user's `threshold`s where given. Otherwise inferred from the observed data: Ax's inference if G1 is go (shown by spike Q6), else BoTorch's `infer_reference_point` **(verified 2026-12-20: present in `botorch.utils.multi_objective.hypervolume` in 0.18.1)**. Every inferred value is recorded in `bo_diagnostics.json` so the method stays transparent. |
 | Initial design | The same seeded Sobol phase as for single objectives |
 
 Not offered: ParEGO, random scalarizations, choosing between EHVI and NEHVI,
@@ -84,7 +84,8 @@ or setting objective weights. The `optimizer:` knobs (restarts, samples,
    gains objectives; `smaug-run-analysis` and `smaug-bo-health` gain Pareto
    reporting.
 5. Benchmark: BraninCurrin (2 objectives) and DTLZ2 with 3 objectives
-   **(verify the BoTorch test-problem names)**, 20 seeds. Track hypervolume
+   (both in `botorch.test_functions.multi_objective` **(verified 2026-12-20, 0.18.1)**),
+   20 seeds. Track hypervolume
    against Sobol-only and against a scalarized baseline that's run only in
    the benchmark, never offered to users.
 6. Docs: a new `docs/multi_objective.md`, and an end-to-end toy example

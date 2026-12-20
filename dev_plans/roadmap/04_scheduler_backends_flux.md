@@ -74,28 +74,50 @@ Implementations:
 - **The fallback cancel and the bridge scrubbing** use the backend found by
   `detect()`, or the one configured.
 
-### The Flux backend (all of this must be checked; see step 1)
+### The Flux backend
 
-- **Batch script:** `#FLUX:` directives, for example `-N`, `--tasks-per-node`,
-  `--cores-per-task`, `-t`/`--time-limit` and `--job-name`, submitted with
-  `flux batch` **(verify the directive syntax and flag names)**.
-- **Walltime signal:** `flux batch --signal=SIGUSR1@60s`, or the equivalent
-  directive **(verify that `--signal` exists in the target flux-core
-  versions, and its time syntax)**. If it doesn't exist, fall back to an
-  in-script timer that signals the orchestrator before the time limit, and
-  document it.
+Checked against the flux-core manual pages on 2026-12-20 (`doc/man1`, `doc/man7`
+on master; latest tag v0.92.0). Step 1 still confirms them on a running
+instance.
+
+- **Batch script:** submission directives are lines starting with a sentinel
+  such as `# flux:` (RFC 36). All directives in a file must use the same
+  sentinel and be grouped together **(verified 2026-12-20, `flux-batch(1)`)**.
+  The exact resource flag names (`-N`, `-n`, cores per task, time limit, job
+  name) are confirmed on a live instance in step 1. `flux batch` prints the
+  job id on standard output on success **(verified 2026-12-20)**.
+- **Walltime signal:** `--signal=SIG@TIME` sends `SIG` to the job `TIME`
+  before its time limit. `TIME` uses Flux Standard Duration (`30` is 30 s,
+  `1h` is one hour), and the defaults are **SIGUSR1 and 60 s**, the same as
+  SMAUG's SLURM default `SIGUSR1@60`. If `TIME` exceeds the job's remaining
+  time when it starts, the signal is sent immediately **(verified 2026-12-20,
+  `job-other-options.rst`)**. So the in-script timer fallback is not needed.
 - **Job ids:** Flux prints job ids in its F58 encoding, which uses a non-ASCII
-  first character. To keep P1 (plain ASCII files), **store job ids as decimal**
-  (`flux job id --to=dec`), or force ASCII F58 output
-  (`FLUX_F58_FORCE_ASCII` **(verify)**), and accept either form on input.
+  first character (`ƒ`). To keep P1 (plain ASCII files), **store job ids as
+  decimal**, read with `flux jobs -no {id.dec} <id>`. Alternatively, set
+  `FLUX_F58_FORCE_ASCII` so the ASCII `f` is printed (the `id.f58plain`
+  field is the same). Accept either form on input **(verified 2026-12-20,
+  `flux-jobs(1)`, `flux-environment(7)`)**. Correction: an earlier draft
+  cited `flux job id --to=dec`; no such conversion is documented.
 - **Fallback cancel:** `flux cancel <id>`.
 - **Bridge scrubbing:** `FLUX_*` prefixes (keeping whatever is needed to reach
   a *different* instance; this needs review).
 - **Reference toolset** (`src/smaug/tools/flux/`): plain-function (stage 2)
   setup, submit, status and cancel tools for running simulations under Flux.
-  Submit uses `flux submit`/`flux batch`, status uses `flux jobs -no {state}`
-  or `flux job info` **(verify the output format)**, and cancel uses
-  `flux cancel`. A matching `tools/slurm/` reference toolset gives the two
+  Submit uses `flux submit`/`flux batch`, status uses
+  `flux jobs -no {status} <id>`, and cancel uses `flux cancel <id>`
+  **(verified 2026-12-20, `flux-jobs(1)`, `flux-cancel(1)`)**. The `status` field
+  maps onto SMAUG's job statuses:
+
+  | Flux `status` | SMAUG status |
+  |---|---|
+  | `DEPEND`, `SCHED` | `PENDING` |
+  | `RUN`, `CLEANUP` | `RUNNING` |
+  | `COMPLETED` | `COMPLETED` |
+  | `FAILED`, `TIMEOUT` | `FAILED` (recorded as `SIMULATION_FAIL`) |
+  | `CANCELED` | `CANCELLED` |
+
+   A matching `tools/slurm/` reference toolset gives the two
   backends the same shape.
 - **Implementation:** the CLI through `subprocess` first, with no new
   dependency. The Flux Python bindings (`flux.job`) can be added later behind
@@ -114,8 +136,9 @@ Implementations:
 
 ## Steps
 
-1. **Check the Flux facts.** Run the `fluxrm/flux-sched` container
-   **(verify the image name)** in colima. Use `flux start` to bring up a
+1. **Confirm the Flux facts on a live instance.** Run the `fluxrm/flux-sched`
+   container in colima. The image exists on Docker Hub, with tags `latest`,
+   `el9`, `el10` and `alpine` **(verified 2026-12-20)**. Use `flux start` to bring up a
    single-node instance, then confirm the `flux batch` directives, `--signal`,
    job-id formats, the `flux jobs` output and `flux cancel`. Record the
    flux-core version tested.

@@ -1,8 +1,15 @@
 # Stage 6: an Ax/BoTorch engine behind SMAUG's policy
 
 **Precondition:** gate G1 is "go" or "partial". Update this document from the
-spike report (`05_ax_spike_report.md`) before starting. API names below are
-**(verify)** until the report confirms them.
+spike report (`05_ax_spike_report.md`) before starting. The Ax API *names*
+used here exist in Ax 1.3.1 and its main branch **(verified 2026-12-20, source and
+tutorials)**. They include `Client.configure_experiment`,
+`configure_optimization`, `attach_trial`, `complete_trial`,
+`mark_trial_failed`, `get_next_trials`, `predict`, `save_to_json_file` and
+`set_generation_strategy`, plus the modular-BoTorch names listed in
+`05_ax_spike.md` Q2. Their *behavior* in SMAUG's setting is what the spike
+shows. `attach_trial` needs a value for every search-space parameter, which
+matters when a resume adds a parameter.
 
 ## Goal
 

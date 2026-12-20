@@ -172,9 +172,27 @@ decision, and update the index in `00_overview.md`.
   - *Recommendation:* Yes, both. Flux depends only on stage 3.
   - *Decision:* _(unanswered)_
 
-## Unverified external facts
+## External facts: verification log
 
-This plan was written without web access. Statements about the current APIs of
-Ax, BoTorch and Flux come from memory and are marked **(verify)**. Stage 5
-(for Ax) and the first step of stage 4 (for Flux) check them before anything is
-built on them.
+The first draft was written without web access, and claims about Ax, BoTorch
+and Flux were marked **(verify)**. On 2026-12-20 they were checked against
+primary sources: PyPI metadata, Ax's main branch (the source, recipes and
+tutorials), the flux-core manual pages, Docker Hub, and an import check against
+the installed botorch 0.18.1. Each fact is now marked **(verified 2026-12-20,
+source)** where it is used.
+
+| Area | Result |
+|---|---|
+| Python floor | Ax, BoTorch and torch all need `>=3.11` (gpytorch `>=3.10`). This supports stage 1's `>=3.11`. |
+| Ax dependencies and pin | Heavy (pandas, plotly, scikit-learn, sympy, ...); BoTorch pinned to `>=0.18.1,<0.18.2` |
+| Ax Client API | `configure_*`, `attach_trial`, `complete_trial`, `mark_trial_failed`, `get_next_trials`, `predict`, `get_pareto_frontier`, `save_to_json_file`/`load_from_json_file` all exist |
+| Ax customization | `GenerationStrategy`/`GenerationNode`/`GeneratorSpec`, `SurrogateSpec`/`ModelConfig`, custom `botorch_acqf_class`, and an `external_generation_node` tutorial (relevant to a "partial" outcome of G1) |
+| Ax naming | **Correction:** the closed-loop component is `Orchestrator` (formerly `Scheduler`) |
+| BoTorch names | qLogNEHVI, `infer_reference_point`, `SingleTaskVariationalGP`, `ModelListGP`, `BraninCurrin`, `DTLZ2`, `Hartmann` all present in 0.18.1 |
+| Flux | `--signal=SIG@TIME` (defaults SIGUSR1 and 60 s), `# flux:` directives, `id.dec`/`id.f58plain`, `FLUX_F58_FORCE_ASCII`, the `status` values, `flux cancel`, the `fluxrm/flux-sched` image. **Correction:** there is no `flux job id --to=dec`. |
+
+**Still unverified by design:** how Ax *behaves* in SMAUG's setting. That
+covers pending points, transforms, reference-point inference, mapping
+SMAUG's knobs, and rebuilding an experiment from records. Only stage 5's
+prototypes can show that. The comparison facts for other tools in stage 1's
+ecosystem page are checked when that page is written.
