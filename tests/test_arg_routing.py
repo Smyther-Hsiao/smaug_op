@@ -136,7 +136,10 @@ def _make_agent(workspace: str) -> AsyncSimAgent:
         job_status_tool=_status_capture,
         postprocess_tool=_post_capture,
         workspace=workspace,
-        poll_interval=0,
+        # A small non-zero poll keeps the job monitor from spinning: with 0 it
+        # hogs the GIL and, on Linux, starves the tool worker threads (a
+        # 0.6 s test took 50-280 s on 2-CPU CI runners).
+        poll_interval=0.01,
     )
 
 

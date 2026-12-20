@@ -301,6 +301,9 @@ def _stop_then_resume(
     make_configs: Callable[..., ToyConfigs],
     monkeypatch: pytest.MonkeyPatch,
     stop: Callable[[Path], None],
+    *,
+    sim_seconds: float = 0.5,
+    resume_sim_seconds: float | None = None,
 ) -> tuple[ToyConfigs, Path, dict[str, object]]:
     """Stop a toy run mid-flight, then resume it with a larger budget.
 
@@ -308,13 +311,16 @@ def _stop_then_resume(
         make_configs: Config factory fixture.
         monkeypatch: Used to install the stopping ``time`` stand-in.
         stop: Requests the stop, given the run directory.
+        sim_seconds: Runtime of each simulation in the first run.
+        resume_sim_seconds: If set, the resume override also sets this
+            simulation runtime (it applies to resubmitted trials too).
 
     Returns:
         The configs, the run directory, and the registry as it was just
         before the resume.
     """
     # Slow simulations keep jobs in flight when the stop lands.
-    configs = make_configs(setup_args={"sleep_seconds": 0.5})
+    configs = make_configs(setup_args={"sleep_seconds": sim_seconds})
     fake_time = _StopOnFirstBusyTick(optimize_runner.time, configs.workspace, stop)
     monkeypatch.setattr(optimize_runner, "time", fake_time)
     assert configs.submit() == 0
@@ -329,7 +335,10 @@ def _stop_then_resume(
     assert not (run_dir / "stop.flag").exists()
     before = _load(run_dir / "job_registry.json")
 
-    override = write_yaml(configs.root / "resume.yaml", {"total_evals": 7})
+    resume_spec: dict[str, object] = {"total_evals": 7}
+    if resume_sim_seconds is not None:
+        resume_spec["setup_args"] = {"sleep_seconds": resume_sim_seconds}
+    override = write_yaml(configs.root / "resume.yaml", resume_spec)
     argv = ["resume", "--toolpack", str(configs.toolpack), "--run-dir", str(run_dir)]
     argv += ["--run-spec", str(override), "--status-interval", "0.05"]
     assert cli.main(argv) == 0
@@ -375,7 +384,13 @@ def test_resume_after_walltime_stop_resubmits_cancelled_trials(
         """Deliver the SIGUSR1 the scheduler sends ahead of the walltime."""
         signal.raise_signal(signal.SIGUSR1)
 
-    _, run_dir, before = _stop_then_resume(make_configs, monkeypatch, walltime)
+    # The first run's simulations are far longer than any CI scheduling delay,
+    # so they are guaranteed to still be running when the stop lands (with
+    # short ones, a slow runner finished them first and nothing was left to
+    # cancel). The walltime cancel kills them; the resume runs instantly.
+    _, run_dir, before = _stop_then_resume(
+        make_configs, monkeypatch, walltime, sim_seconds=60.0, resume_sim_seconds=0.0
+    )
 
     jobs_before = {**before["completed_jobs"], **before["active_jobs"]}
     cancelled = [

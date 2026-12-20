@@ -97,7 +97,10 @@ def _make_subagent(workspace: str, *, max_concurrent_jobs: int = 10) -> AsyncSim
         submit_tool=_submit_ok,
         job_status_tool=_status_running,
         workspace=workspace,
-        poll_interval=0,
+        # A small non-zero poll keeps the job monitor from spinning: with 0 it
+        # hogs the GIL and, on Linux, starves the tool worker threads (a
+        # 0.6 s test took 50-280 s on 2-CPU CI runners).
+        poll_interval=0.01,
         max_concurrent_jobs=max_concurrent_jobs,
     )
 

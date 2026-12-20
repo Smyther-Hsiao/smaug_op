@@ -135,7 +135,10 @@ def _make_agent(tmp_path: Path, **kwargs: object) -> AsyncSimAgent:
         "submit_tool": _submit_t,
         "job_status_tool": _status_t,
         "workspace": str(tmp_path / "ws"),
-        "poll_interval": 0,
+        # A small non-zero poll keeps the job monitor from spinning: with 0 it
+        # hogs the GIL and, on Linux, starves the tool worker threads (a
+        # 0.6 s test took 50-280 s on 2-CPU CI runners).
+        "poll_interval": 0.01,
     }
     args.update(kwargs)
     return AsyncSimAgent(**args)  # type: ignore[arg-type]
