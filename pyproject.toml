@@ -58,6 +58,9 @@ filterwarnings = [
 [tool.ruff]
 line-length = 89
 indent-width = 4
+# Planning documents contain illustrative code sketches in Markdown that ruff
+# would otherwise format (and fail CI on); their formatting isn't enforced.
+extend-exclude = ["dev_plans"]
 
 [tool.ruff.format]
 quote-style = "double"
