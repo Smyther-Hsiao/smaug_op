@@ -139,7 +139,7 @@ contracts, so the three can merge independently.
 | Track | Focus | Work packages, in order |
 |---|---|---|
 | **A: core and schedulers** | runtime reliability | **A1** stage 3: publish contract K1 *first*, then the harness, persistence, state machine and `Campaign`. **A2** stage 4 (Flux). |
-| **B: optimization** | what is learned and proposed | **B1** stage 7a, the engine-agnostic feasibility core (*the work already under way continues here*). **B2** stage 7b-1, wiring it into the current BoTorch pipeline (ships before Ax). **B3** stage 8a. **B4** stage 6 (Ax engine, after G1 and G2). **B5** stage 7b-2 (move the feasibility call into `AxPolicy`). **B6** stage 8b. |
+| **B: optimization** | what is learned and proposed | **B1** stage 7a: port the existing internal feasibility implementation into the engine-agnostic `feasibility/` package, fixing its known issues (see stage 7). **B2** stage 7b-1, wiring it into the current BoTorch pipeline (ships before Ax). **B3** stage 8a. **B4** stage 6 (Ax engine, after G1 and G2). **B5** stage 7b-2 (move the feasibility call into `AxPolicy`). **B6** stage 8b. |
 | **C: user experience** | learning curve | **C1** stage 1. **C2** stage 2. **C3** stage 10. **C4** stage 9 (continuous). **C5** stage 5, the Ax spike (investigation only, no `src/` changes; done early so G1 is decided before B4). |
 
 **Suggested assignment (OQ-00.3):** the developer already implementing the
@@ -190,6 +190,34 @@ published and changed only by agreement between the tracks that use it.
   PR that touches a contract.
 - **A weekly 15-minute sync** to review contract changes and the open
   questions index.
+
+## Public and internal repositories
+
+SMAUG has a public repository (this one) and an internal one. Their histories
+are connected. The internal repository adds only internal-only files
+(site-specific tool packages, examples and references, release tooling), and
+syncing public into internal is currently conflict-free. Every developer
+follows these rules to keep it that way:
+
+- **Public first.** Generic work (anything that isn't site-specific) lands in
+  the public repository first, through a PR here. The internal repository
+  never edits shared files directly.
+- **Sync from public into internal** after each public merge to `main`, or at
+  least after each release. That's an internal merge request bringing public
+  `main` into the internal default branch. It should always merge cleanly; a
+  conflict means a shared file was edited internally, and that edit should be
+  moved upstream.
+- **Upstreaming internal work.** When generic work has been done internally,
+  port it to public (keeping the original authors' credit through their own
+  PR or `Co-authored-by:` trailers), sync back, and close the internal change
+  in favor of the synced one. Don't merge it internally first: that causes
+  conflicts at every later sync, and they grow as the shared files change.
+- **Keep internal details out of this repository:** internal server names,
+  project paths, merge-request links and site-specific package names stay in
+  the internal repository.
+
+The feasibility work is the first case of upstreaming internal work: see
+stage 7, and OQ-00.5.
 
 ## Decision gates
 
@@ -247,6 +275,7 @@ for the project owner". When a question is decided, update both places.
 | OQ-00.2 | `00_overview.md` | Version sequence; Flux before the Ax engine? | OPEN |
 | OQ-00.3 | `00_overview.md` | Assign tracks as suggested (constraints developer on B)? | OPEN |
 | OQ-00.4 | `00_overview.md` | Keep `optimizer:` user-editable, or hide it? | DECIDED 2026-12-20: keep, via the run spec |
+| OQ-00.5 | `00_overview.md` | Adopt public-first for the internal feasibility work? | OPEN |
 | OQ-01.1 | `01_positioning_and_packaging.md` | Make `langchain-core` optional in stage 1 or stage 2? | OPEN |
 | OQ-02.1 | `02_plain_callable_tools.md` | Support LangChain tools indefinitely, or deprecate them? | OPEN |
 | OQ-02.2 | `02_plain_callable_tools.md` | Support `async def` tool functions later? | OPEN |
@@ -262,7 +291,8 @@ for the project owner". When a question is decided, update both places.
 | OQ-07.1 | `07_binary_feasibility_constraints.md` | Three feasibility stages, or the brief's two? | OPEN |
 | OQ-07.2 | `07_binary_feasibility_constraints.md` | Keep the `optimizer.feasibility.enabled` override? | OPEN |
 | OQ-07.3 | `07_binary_feasibility_constraints.md` | Defer the hard feasibility threshold? | OPEN |
-| OQ-07.4 | `07_binary_feasibility_constraints.md` | Status and location of the existing constraints code? | OPEN |
+| OQ-07.4 | `07_binary_feasibility_constraints.md` | Status and location of the existing constraints code? | ANSWERED 2026-12-21 (internal MR; see stage 7) |
+| OQ-07.5 | `07_binary_feasibility_constraints.md` | Sigmoid barrier or soft weighting? Decide by benchmark? | OPEN |
 | OQ-08.1 | `08_multi_objective.md` | Partial metrics: all-or-nothing, or per objective? | OPEN |
 | OQ-08.2 | `08_multi_objective.md` | Plan constraints on measured outputs as a later stage? | OPEN |
 | OQ-08.3 | `08_multi_objective.md` | Keep the 4-objective cap? | OPEN |
@@ -299,6 +329,16 @@ decision, and update the index in `00_overview.md`.
     who drive SMAUG manually with their own run-spec, toolpack and resume YAML
     from the CLI. The manual interface is optional; agent interaction through
     the skills is the expected, common interface.
+- **OQ-00.5 [OPEN]** Should the public-first workflow be adopted for the
+  existing internal feasibility work: hold the internal merge request, sync
+  public into internal now while it's conflict-free, port the feature to
+  public (B1/B2) with the original authors' credit, sync back, then close the
+  internal merge request?
+  - *Recommendation:* Yes. A trial merge showed that merging the internal
+    change first leaves a multi-region conflict in `async_simoptagent.py` at
+    the next sync, which grows with track A's restructuring.
+  - *Decision:* _(unanswered)_
+
 ## External facts: verification log
 
 The first draft was written without web access, and claims about Ax, BoTorch

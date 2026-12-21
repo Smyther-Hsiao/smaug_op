@@ -34,7 +34,11 @@ Each release (0.2 to 0.6) closes only when every item is done:
       none stale). The setup skills don't raise `optimizer:` overrides
       unprompted. Every new user-facing key is in the K5 settings list,
       marked *problem* or *optimizer override*, with track C's sign-off.
-- [ ] **Manual interface.** Every `examples/` configuration runs from the CLI
+- [ ] **Public and internal in sync.** After the release, an internal merge
+      request brings public `main` into the internal default branch, and it
+      merges with no conflicts in shared files (see "Public and internal
+      repositories" in `00_overview.md`).
+- [ ] **Manual interface. Every `examples/` configuration runs from the CLI
       with no agent. Every run-spec, toolpack, resume and submit-config key
       (including `optimizer:`) is documented. Any key that changed meaning has
       a manual-path test and a migration note.

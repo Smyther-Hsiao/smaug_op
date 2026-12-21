@@ -13,35 +13,102 @@ This document splits the work so it can proceed **now, independently of the
 Ax decision (gate G1)**, as work packages B1 and B2 of track B
 (`00_overview.md`, "Parallel tracks").
 
-## For the developer already implementing the brief
+## Starting point: the existing internal implementation
 
-Your work carries over to the Ax engine. The brief's suggested interfaces,
-`predict_probability(X)`, `build_constraint_training_sets(records)`,
-`fit_binary_constraint_model(...)` and
-`build_feasibility_weighted_acquisition(objective_acqf, ...)`, are **BoTorch
-level**. They wrap any `AcquisitionFunction`, and Ax's modular BoTorch accepts
-a custom `botorch_acqf_class` (seen in Ax's `modular_botorch` tutorial,
-2026-12-20). Only the single call site that builds the acquisition differs
-between engines. To keep your work portable, and out of track A's way:
+A working first implementation exists in the internal repository, reviewed on
+2026-12-21. The detailed review is kept with the internal repository, because
+it refers to internal resources. All of the code is generic, so it is ported
+here (see "Public and internal repositories" in `00_overview.md`).
 
-1. **Put all code in a new package, `src/smaug/feasibility/`** (contract K2),
-   not inside `agents/async_simoptagent.py`. Track A is taking that file apart
-   in stage 3.
-2. **Take plain records as input, not SMAUG's internal classes.** An
+**What it does:**
+- **One classifier:** a variational GP classifier (Bernoulli likelihood, RBF
+  kernel, inducing points = training points), refit with Adam on every tick,
+  over all trials with a known outcome. Any failure is infeasible; cancelled
+  trials are excluded.
+- **Acquisition:** qLogNEI plus a log-space sigmoid barrier,
+  `log sigmoid(20 * (p - 0.5))`.
+- **Switch:** a top-level run-spec flag `enable_feasibility_learning`, off by
+  default.
+- **Saved state:** the model is saved to `feasibility_gp.json`, and there's a
+  matplotlib visualization script.
+- **Three correct fixes over the earlier prototype:** restored code it had
+  overwritten; the weight is *added* in log space, not multiplied; pending
+  points are forwarded to the base acquisition. Keep all three.
+
+**Known issues to fix while porting** (B1):
+1. **Labels are lost on resume (bug).** The per-trial feasibility label isn't
+   rebuilt when a run resumes, so after any resume, including every walltime
+   restart, earlier failures drop out of the classifier. Derive the labels
+   from the registry statuses (P1).
+2. **No gradient through the weighting.** The probability is computed under
+   `torch.no_grad()`, so the acquisition optimizer can't see the feasibility
+   term; it only affects which starts and final candidates win. Measured: the
+   value changes, the gradient doesn't. This breaks the brief's acceptance
+   criterion 6.
+3. **`SUBMIT_FAIL` counts as infeasible.** It's an infrastructure failure and
+   must be excluded. The table below also proposes one classifier per stage
+   (OQ-07.1) instead of one for all failures.
+4. **Near-hard barrier compared with the brief's soft weighting.** Benchmark
+   both (OQ-07.5) and keep the winner as an internal constant.
+5. **Configuration.** Feasibility learning becomes on by default, with
+   `optimizer.feasibility.enabled` as the override. Keep
+   `enable_feasibility_learning` as an accepted **alias**, so existing internal
+   run specs keep working (P4).
+6. **Code location.** Everything currently sits inside
+   `agents/async_simoptagent.py`. It moves into the package below (contract
+   K2).
+7. **Diagnostics.** Classifier summaries go into `bo_diagnostics.json`.
+   `feasibility_gp.json` can remain as an optional debug artifact, keeping in
+   mind that it grows quadratically with the number of trials.
+8. **Visualization script.** It moves to `scripts/`, behind an optional
+   `smaug[viz]` extra, since stage 1 removes matplotlib from the required
+   dependencies.
+9. **Tests to add.** The existing tests replace the classifier with a fixed
+   step function, so the real classifier is never exercised. Add the brief's
+   test plan in full: data partitioning, the probability helper (including
+   gradients), the wrapper, classifier behavior on a synthetic boundary, the
+   constrained-BO integration test, and the disabled-path regression test.
+   Also add resume and `SUBMIT_FAIL`/`CANCELLED` exclusion tests, and the
+   GPyTorch jitter warning filter required by this repo's warnings-as-errors
+   setting.
+10. **Startup and model details from the brief:**
+    - a Beta-smoothed constant for the one-class case, instead of treating
+      points as certainly feasible;
+    - the "no valid objective yet" policy;
+    - a Matérn kernel with ARD (the current kernel has a single lengthscale);
+    - warm-starting the classifier between ticks;
+    - a tested q-batch policy.
+
+**Measured against the brief's 10 acceptance criteria:** 2 met (1, 9),
+5 partly met (2, 4, 5, 7, 8), and 3 not met:
+- criterion 3, a stage-specific metric classifier;
+- criterion 6, differentiability;
+- criterion 10, an integration test.
+
+Closing these gaps is the scope of B1 and B2.
+
+## Why this carries over to the Ax engine
+
+The classifier and the wrapper are BoTorch-level code that wraps any
+`AcquisitionFunction`, and Ax's modular BoTorch accepts a custom
+`botorch_acqf_class` (seen in Ax's `modular_botorch` tutorial, 2026-12-20).
+Only the single call site that builds the acquisition differs between engines.
+To keep it portable, and out of track A's way:
+
+1. **All code goes in a new package, `src/smaug/feasibility/`** (contract K2),
+   not inside `agents/async_simoptagent.py`, which track A is taking apart in
+   stage 3.
+2. **Plain records as input, not SMAUG's internal classes.** An
    `EvaluationRecord` is a frozen dataclass: normalized `x`, final status, and
    an optional metric. A small adapter builds these from SMAUG's records
    (today `TrialRecord` and `JobInfo`, later `CampaignSnapshot`). Nothing in
    the package imports `smaug.agents`.
-3. **Wire it in with one guarded call site** (B2): about 10 lines in
-   `_propose_one` that wrap the existing `qLogNoisyExpectedImprovement`. When
-   track A moves the BO code into `BoTorchPolicy`, this call site moves with
-   it. When B5 brings in the Ax engine, it becomes the `botorch_acqf_class`
-   wrapper.
-4. **Expose no user settings** (see Settings, below), and keep the training
-   constants in one module.
-
-If code already exists in other places, moving it into this layout is the
-first task of B1, and is worth doing before more is built on it.
+3. **One guarded call site** (B2): about 10 lines in `_propose_one` that wrap
+   the existing `qLogNoisyExpectedImprovement`. When track A moves the BO code
+   into `BoTorchPolicy`, this call site moves with it. When B5 brings in the
+   Ax engine, it becomes the `botorch_acqf_class` wrapper.
+4. **No method settings for users** (see Settings), and the training constants
+   in one module.
 
 ## Goal
 
@@ -100,6 +167,10 @@ no new state files are needed. Summaries go into each tick of
 
 ### B1, stage 7a: the engine-agnostic feasibility core (can start now)
 
+- **First, port the internal implementation** (once OQ-00.5 is decided): move
+  its classifier and wrapper into the package layout below, with the original
+  authors' credit, and fix known issues 1-3 and 5-10. Issue 4 is settled by the
+  benchmark in B2.
 - `src/smaug/feasibility/` contains:
   - `records.py`: `EvaluationRecord` and the adapter from SMAUG's records;
   - `training_sets.py`: the label sets per stage;
@@ -195,13 +266,17 @@ decision, and update the index in `00_overview.md`.
   option) wait for a real request?
   - *Recommendation:* Yes.
   - *Decision:* _(unanswered)_
-- **OQ-07.4 [OPEN]** How far along is the constraints implementation, and where
-  does its code live today? This decides whether B1 starts with the move into
-  `src/smaug/feasibility/`.
-  - *Recommendation:* Ask the developer for a short status note, and do the
-    move before more is built on it.
-  - *Decision:* _(unanswered)_
-
+- **OQ-07.4 [ANSWERED 2026-12-21]** How far along is the constraints
+  implementation, and where does its code live today?
+  - *Answer:* A complete first implementation is in an open internal merge
+    request. All of its code is inside `agents/async_simoptagent.py` (about 660
+    added lines), with no site-specific content. See "Starting point" above.
+    How to bring it here is OQ-00.5.
+- **OQ-07.5 [OPEN]** Should the acquisition weighting be the internal
+  implementation's near-hard sigmoid barrier, or the brief's soft weighting?
+  - *Recommendation:* Decide by the B2 benchmark (fewer infeasible proposals,
+    no worse regret, no permanently excluded feasible regions). Whichever
+    wins becomes an internal constant, not a user setting.
 ## Exit criteria
 
 - **B1:** contract K2 is merged; the brief's unit tests pass; nothing in the
